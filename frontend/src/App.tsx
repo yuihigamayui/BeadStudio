@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {api} from './api';
 import type {Color, Review, Run, Version} from './api';
 import {BeadCanvas} from './BeadCanvas';
+import {BlindBox} from './BlindBox';
 import {DesignFlow} from './DesignFlow';
 import {SourceSettings, sourceChoices} from './SourceSettings';
 import type {Matrix} from './selection';
@@ -15,7 +16,7 @@ type ArtworkRevision = {
 };
 
 export function App() {
-  const [page, setPage] = useState<'design' | 'review'>('design');
+  const [page, setPage] = useState<'design' | 'blindbox' | 'review'>('design');
   const [palette, setPalette] = useState<Color[]>([]);
   const [image, setImage] = useState<Version>();
   const [pattern, setPattern] = useState<Version>();
@@ -107,6 +108,17 @@ export function App() {
       setPage('design');
       window.scrollTo(0, 0);
     }
+  }
+
+  function goToBlindBox() {
+    if (page !== 'blindbox' && !editProgress && !revision && guard()) {
+      setPage('blindbox');
+      window.scrollTo(0, 0);
+    }
+  }
+
+  async function openBlindBox(patternId: string) {
+    await openReview({pattern_version_id: patternId, issues: []});
   }
 
   async function editArtwork() {
@@ -201,6 +213,9 @@ export function App() {
           <button aria-current={page === 'design' ? 'page' : undefined} onClick={goToDesign} disabled={!!editProgress || !!revision}>
             <span className="pixel-icon icon-plus" aria-hidden="true" />新建
           </button>
+          <button aria-current={page === 'blindbox' ? 'page' : undefined} onClick={goToBlindBox} disabled={!!editProgress || !!revision}>
+            <span className="pixel-icon icon-spark" aria-hidden="true" />盲盒
+          </button>
           <button aria-current={page === 'review' ? 'page' : undefined} onClick={() => {
             setPage('review');
             window.scrollTo(0, 0);
@@ -213,7 +228,9 @@ export function App() {
         </span>
       </div>
     </header>
-    {page === 'design' ? <DesignFlow onReady={openReview} sample={sample} /> : <main className="review-main" data-mobile-view={mobileView}>
+    {page === 'design' ? <DesignFlow onReady={openReview} sample={sample} />
+      : page === 'blindbox' ? <BlindBox onAccept={openBlindBox} />
+      : <main className="review-main" data-mobile-view={mobileView}>
       <section className="version-browser pixel-panel" aria-label="图纸版本">
         <div className="version-browser-title"><h2>图纸版本</h2><small>选择版本继续查看或编辑</small></div>
         <div className="version-strip">
@@ -229,7 +246,7 @@ export function App() {
               });
             }}>
             <span className="pixel-icon icon-grid" aria-hidden="true" />
-            <span>{version.sample ? '动漫头像示例' : '拼豆图纸'}{!version.sample && <small>{version.id.slice(0, 7)}</small>}</span>
+            <span>{version.sample ? '动漫头像示例' : (version.title || '拼豆图纸')}{!version.sample && <small>{version.id.slice(0, 7)}</small>}</span>
           </button>)}
           <button type="button" className="version-create" disabled={!!editProgress || !!revision}
             onClick={goToDesign}><span aria-hidden="true">＋</span><span>新建图纸</span></button>

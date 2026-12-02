@@ -1,4 +1,4 @@
-param([ValidateSet('start','stop')][string]$Action='start',[int]$Port=8000,[switch]$NoBrowser)
+﻿param([ValidateSet('start','stop')][string]$Action='start',[int]$Port=8000,[switch]$NoBrowser,[switch]$Lan)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $root
@@ -65,7 +65,8 @@ try {
         }
         Run 'npm.cmd' @('run','build','--prefix','frontend'); Set-Content $buildStamp $signature
     }
-    $process=Start-Process -FilePath $python -ArgumentList @('-m','uvicorn','backend.main:app','--host','127.0.0.1','--port',"$Port") -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $runtime 'server.log') -RedirectStandardError (Join-Path $runtime 'server-error.log')
+    $bind = if ($Lan) { '0.0.0.0' } else { '127.0.0.1' }
+    $process=Start-Process -FilePath $python -ArgumentList @('-m','uvicorn','backend.main:app','--host',"$bind",'--port',"$Port") -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $runtime 'server.log') -RedirectStandardError (Join-Path $runtime 'server-error.log')
     $info=Get-CimInstance Win32_Process -Filter "ProcessId=$($process.Id)"
     $url="http://127.0.0.1:$Port"
     @{pid=$process.Id;python=$python;created=$info.CreationDate.ToUniversalTime().Ticks.ToString();url=$url} | ConvertTo-Json | Set-Content $statePath
@@ -78,6 +79,13 @@ try {
     if (!$ready) { throw 'Server readiness timeout. See .runtime/server-error.log' }
     if (!$NoBrowser) { Start-Process $url }
     Write-Host "BeadStudio V3 ready: $url (stop.bat to stop)"
+    if ($Lan) {
+        $ips = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+            Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } |
+            Select-Object -ExpandProperty IPAddress)
+        foreach ($ip in $ips) { Write-Host "LAN: http://${ip}:$Port" -ForegroundColor Green }
+        if (!$env:BEAD_PASSWORD) { Write-Host 'Warning: no BEAD_PASSWORD set; anyone on the LAN can use it.' -ForegroundColor Yellow }
+    }
 } catch {
     if ($process -and !$process.HasExited) { Stop-Process -Id $process.Id -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $statePath -ErrorAction SilentlyContinue }
     Write-Host $_ -ForegroundColor Red
