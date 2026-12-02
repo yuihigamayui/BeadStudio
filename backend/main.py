@@ -10,6 +10,7 @@ from backend.palette import load_palette
 from backend.pattern_generator import render_pattern, png_bytes, usage_table
 from backend.generation import MARD_ALGORITHMS, Strategy, generate
 from backend.design_workflow import design_routes
+from backend.blindbox.routes import blindbox_routes
 
 DATA=Path(os.environ.get('BEAD_DATA', Path(__file__).parent.parent/'data'))
 DATA.mkdir(parents=True, exist_ok=True)
@@ -26,6 +27,25 @@ def get(ident):
     if not row: raise HTTPException(404,'版本不存在')
     return dict(id=row[0],project=row[1],kind=row[2],parent=row[3],**json.loads(row[4]))
 app=FastAPI(title='BeadStudio V3 本地 API',version='3.0.0')
+
+PASSWORD = os.environ.get('BEAD_PASSWORD', '').strip()
+if PASSWORD:
+    import base64 as _b64, hmac as _hmac
+    from starlette.responses import Response as _Response
+
+    @app.middleware('http')
+    async def _require_password(request, call_next):
+        header = request.headers.get('authorization', '')
+        if header.startswith('Basic '):
+            try:
+                _, _, supplied = _b64.b64decode(header[6:]).decode('utf-8').partition(':')
+            except Exception:
+                supplied = ''
+            if _hmac.compare_digest(supplied, PASSWORD):
+                return await call_next(request)
+        return _Response('需要输入访问口令', status_code=401,
+                         headers={'WWW-Authenticate': 'Basic realm="BeadStudio"'})
+
 @app.get('/api/palette')
 def palette(legacy:bool=False): return load_palette(legacy=legacy).to_dict('records')
 @app.post('/api/projects')
@@ -120,5 +140,6 @@ def export(ident:str,kind:str):
         raise HTTPException(404, '未知导出类型')
     return Response(png_bytes(image), media_type='image/png')
 app.include_router(design_routes(db, get, put, lambda: DATA))
+app.include_router(blindbox_routes(db, get, put, lambda: DATA))
 DIST=Path(__file__).parent.parent/'frontend/dist'
 if DIST.exists(): app.mount('/',StaticFiles(directory=DIST,html=True),name='frontend')

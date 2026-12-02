@@ -103,6 +103,10 @@ export function sourceChoices(image: Version, versions: Version[]) {
   const choices: {version: Version; label: string}[] = [];
   let current: Version | undefined = image;
   while (current) {
+    if (current.role === 'blindbox') {
+      choices.unshift({version: current, label: '盲盒预览'});
+      break;
+    }
     if (current.role === 'artwork') {
       if (!choices.length) choices.unshift({version: current, label: 'AI 底稿'});
     } else if (current.role === 'reference' || current.parent === null) {

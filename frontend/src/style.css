@@ -377,3 +377,58 @@ label { font-size: 13px; }
 .revision-bar .source-options { margin: 0; }
 .revision-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .revision-actions button { padding: 6px 9px; font-size: 13px; }
+
+/* ---------- 盲盒 ---------- */
+.blindbox-main { display: grid; gap: 22px; }
+.blindbox-controls { display: grid; gap: 14px; padding: 20px 22px; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-row button { padding: 6px 13px; font-size: 13px; font-weight: 700; }
+.chip-row button[aria-pressed=true] { background: var(--lavender); box-shadow: inset 0 -2px var(--violet); }
+.blindbox-options { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; }
+.blindbox-open { padding: 11px 22px; font-size: 15px; }
+.blindbox-count { color: var(--muted); font-size: 12px; margin-inline-start: auto; }
+
+.blindbox-card { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(230px, .82fr); overflow: hidden; }
+.blindbox-stage {
+  display: grid; place-items: center; padding: 26px;
+  background-color: #f7f3ff;
+  background-image: linear-gradient(#6a50900e 1px, transparent 1px),
+    linear-gradient(90deg, #6a50900e 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.blindbox-stage img { width: min(100%, 430px); height: auto; animation: bead-pop .34s ease-out; }
+@keyframes bead-pop { from { transform: scale(.9); opacity: .15; } }
+.blindbox-info { padding: 24px 26px; display: grid; align-content: start; gap: 11px; border-inline-start: 2px solid var(--ink); }
+.blindbox-tag {
+  justify-self: start; padding: 3px 9px; font-size: 11px; font-weight: 800; letter-spacing: .06em;
+  background: var(--lime); border: 1px solid var(--ink);
+}
+.blindbox-info h2 { font-size: 24px; letter-spacing: -.02em; }
+.blindbox-stats { color: var(--muted); font-size: 13px; font-family: var(--mono); }
+.blindbox-swatches { display: flex; flex-wrap: wrap; gap: 4px; }
+.blindbox-swatches i { width: 17px; height: 17px; border: 1px solid var(--ink); }
+.blindbox-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.blindbox-empty { display: grid; place-items: center; gap: 8px; padding: 54px 24px; text-align: center; border-style: dashed; }
+.blindbox-empty p { font-weight: 700; }
+.blindbox-empty small { color: var(--muted); }
+.blindbox-history { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.blindbox-history > span { color: var(--muted); font-size: 12px; }
+.blindbox-history button { padding: 3px; line-height: 0; }
+.blindbox-history img { width: 54px; height: 54px; object-fit: contain; }
+
+@media (max-width: 840px) {
+  .blindbox-card { grid-template-columns: minmax(0, 1fr); }
+  .blindbox-info { border-inline-start: 0; border-top: 2px solid var(--ink); }
+  .blindbox-count { margin-inline-start: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .blindbox-stage img { animation: none; }
+}
+
+/* 盲盒：风格与复杂度 */
+.blindbox-controls .field-label { display: flex; align-items: baseline; gap: 8px; }
+.blindbox-controls .field-label small { color: var(--muted); font-weight: 500; }
+.segmented { display: inline-flex; }
+.segmented button { padding: 6px 12px; font-size: 13px; font-weight: 700; }
+.segmented button + button { border-inline-start: 0; }
+.segmented button[aria-pressed=true] { background: var(--lavender); box-shadow: inset 0 -2px var(--violet); }

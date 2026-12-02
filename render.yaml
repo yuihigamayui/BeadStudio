@@ -1,0 +1,15 @@
+# 免费公网部署（Render）：没有持久磁盘，重启会丢数据，适合做演示
+services:
+  - type: web
+    name: beadstudio
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/palette
+    envVars:
+      - key: BEAD_DATA
+        value: /data
+      - key: BEAD_PASSWORD
+        sync: false        # 在控制台填；不填则任何人都能用
+      - key: PYTHONUNBUFFERED
+        value: "1"

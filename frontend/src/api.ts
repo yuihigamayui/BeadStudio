@@ -12,11 +12,45 @@ export type Version = {
   kind: string;
   parent: string | null;
   source?: string;
-  role?: 'reference' | 'artwork';
+  role?: 'reference' | 'artwork' | 'blindbox';
   matrix?: Matrix;
   strategy?: Strategy;
+  title?: string;
   pending_artwork_edit?: boolean;
   sample?: boolean;
+};
+
+export type BlindBoxCategory = {key: string; label: string; gallery: number};
+
+export type BlindBoxCatalog = {
+  categories: BlindBoxCategory[];
+  sizes: number[];
+  styles: {key: string; label: string}[];
+  complexities: {value: number; label: string; colors: number}[];
+  defaults: {size: number; colors: number; style: string; complexity: number};
+  providers: string[];
+  gallery_entries: number;
+  builtin_entries: number;
+  user_entries: number;
+};
+
+export type BlindBoxDraw = {
+  id: string;
+  signature: string;
+  title: string;
+  category: string;
+  category_label: string;
+  provider: 'procedural' | 'gallery';
+  style: string;
+  style_label: string;
+  complexity: number;
+  complexity_label: string;
+  seed: number;
+  size: number;
+  max_colors: number | null;
+  palette: {id: string; hex: string; name: string}[];
+  stats: {colors: number; beads: number; fill: number};
+  preview_url: string;
 };
 
 export type Color = {id: string; name: string; hex: string};
