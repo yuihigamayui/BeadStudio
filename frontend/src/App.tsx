@@ -1,10 +1,11 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {api} from './api';
 import type {Color, Review, Run, Version} from './api';
 import {BeadCanvas} from './BeadCanvas';
 import {DesignFlow} from './DesignFlow';
 import {SourceSettings, sourceChoices} from './SourceSettings';
 import type {Matrix} from './selection';
+import {assessDifficulty} from './patternInsights';
 
 type ArtworkRevision = {
   before: Version;
@@ -30,6 +31,16 @@ export function App() {
   const [editError, setEditError] = useState('');
   const [revision, setRevision] = useState<ArtworkRevision>();
   const [status, setStatus] = useState('');
+  const [packSize, setPackSize] = useState(() => Number(localStorage.getItem('beadstudio.packSize') ?? 1000));
+  const [packPrice, setPackPrice] = useState(() => Number(localStorage.getItem('beadstudio.packPrice') ?? 12));
+  const [wastePercent, setWastePercent] = useState(() => Number(localStorage.getItem('beadstudio.wastePercent') ?? 10));
+  const sourceAdjustments = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    localStorage.setItem('beadstudio.packSize', String(packSize));
+    localStorage.setItem('beadstudio.packPrice', String(packPrice));
+    localStorage.setItem('beadstudio.wastePercent', String(wastePercent));
+  }, [packSize, packPrice, wastePercent]);
 
   async function refresh() {
     setVersions(await api<Version[]>('/projects'));
@@ -159,6 +170,19 @@ export function App() {
   }
   const beadCount = Array.from(counts.values()).reduce((sum, n) => sum + n, 0);
   const cols = matrix[0]?.length || 0;
+  const difficulty = pattern ? assessDifficulty(matrix) : undefined;
+  const boardSize = Math.max(cols, matrix.length);
+  const nextBoardSize = [29, 48, 58, 100].find(size => size > boardSize);
+  const safePackSize = Math.max(1, packSize || 1);
+  const safePackPrice = Math.max(0, packPrice || 0);
+  const colorPurchases = [...counts].map(([code, count]) => {
+    const reserved = Math.ceil(count * (1 + Math.max(0, wastePercent) / 100));
+    const packs = Math.ceil(reserved / safePackSize);
+    return {code, count, reserved, packs, beads: packs * safePackSize};
+  });
+  const packageCount = colorPurchases.reduce((sum, item) => sum + item.packs, 0);
+  const purchaseBeads = colorPurchases.reduce((sum, item) => sum + item.beads, 0);
+  const costEstimate = packageCount * safePackPrice;
   const patterns = versions.filter(version => version.kind === 'pattern' && !version.pending_artwork_edit);
   const sample = patterns.find(version => version.sample);
   const choices = image ? sourceChoices(image, versions) : [];
@@ -190,10 +214,29 @@ export function App() {
       </div>
     </header>
     {page === 'design' ? <DesignFlow onReady={openReview} sample={sample} /> : <main className="review-main" data-mobile-view={mobileView}>
-      <div className="page-heading">
-        <h1>审图<span aria-hidden="true" className="heading-period">.</span></h1>
-        {pattern && <p>{cols} × {matrix.length} 格 · {counts.size} 色 · {beadCount} 颗{dirty ? ' · 有未保存修改' : ''}</p>}
-      </div>
+      <section className="version-browser pixel-panel" aria-label="图纸版本">
+        <div className="version-browser-title"><h2>图纸版本</h2><small>选择版本继续查看或编辑</small></div>
+        <div className="version-strip">
+          {patterns.map(version => <button className={version.id === pattern?.id ? 'active' : ''}
+            disabled={busy || !!editProgress || !!revision} key={version.id} onClick={() => {
+              if (!guard()) return;
+              setEditRequest('');
+              setEditOpen(false);
+              setEditError('');
+              void run(async () => {
+                setReview(undefined);
+                await loadPattern(version);
+              });
+            }}>
+            <span className="pixel-icon icon-grid" aria-hidden="true" />
+            <span>{version.sample ? '动漫头像示例' : '拼豆图纸'}{!version.sample && <small>{version.id.slice(0, 7)}</small>}</span>
+          </button>)}
+          <button type="button" className="version-create" disabled={!!editProgress || !!revision}
+            onClick={goToDesign}><span aria-hidden="true">＋</span><span>新建图纸</span></button>
+          <button type="button" className="version-refresh text-button" disabled={busy}
+            onClick={() => void refresh().catch(error => setStatus(error.message))}>刷新</button>
+        </div>
+      </section>
       {revision && <section className="revision-bar pixel-panel" aria-label="AI 修改前后对照">
         <div className="source-options">
           <button type="button" disabled={busy} aria-pressed={pattern?.id === revision.before.id}
@@ -213,6 +256,31 @@ export function App() {
       </div>}
       <div className="review-layout">
         <div className={`review-workspace${image ? ' has-comparison' : ''}`}>
+          <div className="review-left-stack">
+          {pattern && difficulty && <section className="pixel-panel difficulty-panel">
+            <div className="panel-heading"><h2>制作难度评估</h2><span className={`difficulty-badge difficulty-${difficulty.level}`}>{difficulty.level}</span></div>
+            <div className="panel-content">
+              <div className="difficulty-facts">
+                <span><b>{difficulty.colorCount}</b> 种颜色</span>
+                <span><b>{(difficulty.transitionRate * 100).toFixed(0)}%</b> 相邻色变化</span>
+              </div>
+              <div className="difficulty-advice">
+                <div><strong>难度适配建议</strong>
+                  <p>{nextBoardSize && ['进阶', '高阶'].includes(difficulty.level)
+                    ? `当前为 ${boardSize} × ${boardSize} 格，局部换色较多。若优先保证清晰度，可考虑增至 ${nextBoardSize} × ${nextBoardSize} 格。`
+                    : boardSize >= 100
+                      ? '当前图纸已使用最大尺寸；清晰度还可以通过调整原图和转换方式改善。'
+                      : '当前图纸可按现有尺寸制作；如果更看重清晰度，也可以尝试增大图纸尺寸。'}</p>
+                </div>
+                {image && nextBoardSize && <button type="button" disabled={busy || !!editProgress || !!revision} onClick={() => {
+                  if (sourceAdjustments.current) {
+                    sourceAdjustments.current.open = true;
+                    sourceAdjustments.current.scrollIntoView({behavior: 'smooth', block: 'center'});
+                  }
+                }}>调整尺寸</button>}
+              </div>
+            </div>
+          </section>}
           {image && compared && <section className="pixel-panel review-source" aria-label="来源对照">
             <div className="panel-heading"><h2>来源对照</h2></div>
             <div className="panel-content">
@@ -241,7 +309,7 @@ export function App() {
               </div>}
               {!!editProgress && <p className="mode-note artwork-edit-status" role="status">{editProgress}</p>}
               {editError && <p className="warning" role="alert">{editError}</p>}
-              <details className="source-adjustments" hidden={!!editProgress || !!revision}>
+              <details ref={sourceAdjustments} className="source-adjustments" hidden={!!editProgress || !!revision}>
                 <summary>调整与重转</summary>
                 <SourceSettings key={image.id} image={image} pattern={pattern} busy={busy}
                   onEdit={settings => void run(async () => {
@@ -260,6 +328,7 @@ export function App() {
               </details>
             </div>
           </section>}
+          </div>
           <section className="review-pattern pixel-panel">
             <div className="panel-heading review-heading">
               <h2>拼豆画布</h2>
@@ -289,9 +358,30 @@ export function App() {
               <div className="materials-summary"><strong>{counts.size} <small>色</small></strong>
                 <strong>{beadCount} <small>颗</small></strong></div>
               <div className="materials">
-                {[...counts].sort((a, b) => b[1] - a[1]).map(([code, count]) =>
-                  <span key={code}><i style={{background: palette.find(color => color.id === code)?.hex}} />{code}<b>{count}</b></span>)}
+                {colorPurchases.sort((a, b) => b.count - a.count).map(item =>
+                  <span key={item.code} title={`需 ${item.reserved} 颗，按整包采购约 ${item.packs} 包`}>
+                    <i style={{background: palette.find(color => color.id === item.code)?.hex}} />{item.code}
+                    <b>{item.count}</b><small>{item.packs}包</small>
+                  </span>)}
               </div>
+              <section className="cost-estimate" aria-label="制作成本估算">
+                <div className="cost-heading"><strong>耗材成本估算</strong><span>可按实际包装调整</span></div>
+                <div className="cost-fields">
+                  <label>每包豆数<input type="number" min={1} max={100000} value={packSize}
+                    onChange={event => setPackSize(Math.max(1, Number(event.target.value) || 1))} /></label>
+                  <label>每包价格<input type="number" min={0} step={0.1} value={packPrice}
+                    onChange={event => setPackPrice(Math.max(0, Number(event.target.value) || 0))} /></label>
+                  <label>损耗预留<select value={wastePercent} onChange={event => setWastePercent(Number(event.target.value))}>
+                    {[0, 5, 10, 15, 20].map(value => <option key={value} value={value}>{value}%</option>)}
+                  </select></label>
+                </div>
+                <div className="cost-totals">
+                  <div><span>预计材料费</span><strong>¥{costEstimate.toFixed(2)}</strong></div>
+                  <div><span>需购买</span><strong>{packageCount}<small> 包</small></strong></div>
+                  <div><span>采购豆数</span><strong>{purchaseBeads.toLocaleString()}<small> 颗</small></strong></div>
+                </div>
+                <p>按每种颜色分别整包购买，已预留 {wastePercent}% 损耗。</p>
+              </section>
               <button className="primary-button save-button" disabled={busy || !dirty || !!editProgress || !!revision}
                 onClick={() => void run(async () => {
                   setPattern(await api<Version>('/patterns/' + pattern.id + '/save', {matrix}));
@@ -305,28 +395,6 @@ export function App() {
                 </div>}
             </div>
           </section>}
-          <section className="pixel-panel version-panel">
-            <div className="panel-heading"><h2>图纸版本</h2>
-              <button type="button" className="text-button" disabled={busy} onClick={() => void refresh().catch(error => setStatus(error.message))}>刷新</button>
-            </div>
-            <div className="versions">
-              {!patterns.length && <p>生成后的图纸会保存在这里。</p>}
-              {patterns.map(version => <button className={version.id === pattern?.id ? 'active' : ''}
-                disabled={busy || !!editProgress || !!revision} key={version.id} onClick={() => {
-                  if (!guard()) return;
-                  setEditRequest('');
-                  setEditOpen(false);
-                  setEditError('');
-                  void run(async () => {
-                    setReview(undefined);
-                    await loadPattern(version);
-                  });
-                }}>
-                <span className="pixel-icon icon-grid" aria-hidden="true" />
-                <span>{version.sample ? '动漫头像示例' : '拼豆图纸'}{!version.sample && <small>{version.id.slice(0, 7)}</small>}</span>
-              </button>)}
-            </div>
-          </section>
         </aside>
       </div>
     </main>}
