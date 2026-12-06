@@ -1,0 +1,39 @@
+\begin{tikzpicture}[x=1cm,y=-1cm,font=\small\sffamily,
+  box/.style={draw=black!55,fill=white,rounded corners=2pt,align=center,inner sep=3pt,minimum height=.72cm},
+  entry/.style={box,fill=teal!8,draw=teal!62!black,text width=3.75cm},
+  procnode/.style={box,text width=3.75cm},
+  act/.style={box,fill=blue!4,draw=blue!42!black,text width=3.14cm,minimum height=1.13cm},
+  edge/.style={line width=.65pt,draw=black!69,-{Stealth[length=1.8mm]}},
+  wire/.style={line width=.65pt,draw=black!69},
+  back/.style={line width=.74pt,draw=teal!62!black,-{Stealth[length=1.8mm]}},
+  ret/.style={line width=.74pt,draw=teal!62!black},
+  tag/.style={font=\footnotesize\sffamily,text=teal!55!black,fill=white,inner sep=1.5pt}]
+\node[entry] (ai) at (2.5,0) {\bfseries AI 设计};
+\node[entry] (flat) at (7.55,0) {\bfseries 底稿直转};
+\node[entry] (boxin) at (12.6,0) {\bfseries 本地盲盒};
+\node[procnode] (plan) at (2.5,1.15) {分析图片或文字要求};
+\node[procnode] (clarify) at (7.55,1.15) {用户回答澄清问题};
+\node[procnode] (draw) at (2.5,2.45) {绘制底稿并检查};
+\node[procnode] (src) at (7.55,2.45) {载入已有底稿};
+\node[procnode] (drawbox) at (12.6,2.45) {按所选条件抽图案};
+\node[procnode,text width=7.7cm] (convert) at (5.02,3.65) {按方板规格转图，匹配 MARD 色号};
+\node[procnode] (accept) at (12.6,3.65) {采用已生成的图纸};
+\draw[edge] (ai)--(plan);\draw[edge] (plan)--(draw);
+\draw[edge] (plan.east) -- node[above,font=\scriptsize\sffamily]{有歧义} (clarify.west);
+\draw[back] (clarify.south) -- ++(0,.32) -| ([xshift=11mm]plan.south);
+\draw[edge] (flat.east) -- ++(.47,0) |- (src.east);
+\draw[edge] (boxin)--(drawbox);\draw[edge] (drawbox)--(accept);
+\draw[edge] (draw.south)--(2.5,3.26);\draw[edge] (src.south)--(7.55,3.26);
+\node[box,text width=10.8cm,minimum height=.87cm,fill=teal!9,draw=teal!62!black] (review) at (7.6,4.98) {\textbf{审图工作台}\quad 对照底稿、编辑豆格、预览配色\\[-1pt]{\footnotesize 用量统计、难度提示与采购估算}};
+\draw[edge] (convert.south)--(5.02,4.54);\draw[edge] (accept.south)--(12.6,4.54);
+\node[act] (redraw) at (2.05,6.85) {\textbf{按建议重画一次}\\用原参考图重画\\再检查、转图};
+\node[act] (edit) at (5.83,6.85) {\textbf{用文字改底稿}\\编辑当前 AI 底稿\\按原规格转图};
+\node[act] (reset) at (9.61,6.85) {\textbf{调整规格或构图}\\复用底稿重新转图\\预览后可另存新版};
+\node[act] (save) at (13.39,6.85) {\textbf{保存与导出}\\编号图纸、像素图\\逐色材料清单};
+\draw[wire] (review.south)--(7.6,5.85);
+\draw[wire] (2.05,5.85)--(13.39,5.85);
+\foreach \n in {redraw,edit,reset,save} {\draw[edge] (\n.north |- 0,5.85)--(\n.north);}
+\draw[ret] (redraw.south)--(2.05,7.97);\draw[ret] (edit.south)--(5.83,7.97);
+\draw[back] (reset.south)--(9.61,7.97)--(0,7.97)|-(review.west);
+\node[tag,anchor=north] at (4.8,8.00) {回到审图，比较修改前后的结果};
+\end{tikzpicture}
