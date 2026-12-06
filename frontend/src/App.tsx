@@ -1,7 +1,7 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {api} from './api';
 import type {Color, Review, Run, Version} from './api';
-import {BeadCanvas} from './BeadCanvas';
+import {BeadCanvas, type CanvasMode} from './BeadCanvas';
 import {BlindBox} from './BlindBox';
 import {DesignFlow} from './DesignFlow';
 import {SourceSettings, sourceChoices} from './SourceSettings';
@@ -28,6 +28,7 @@ export function App() {
   const [matrix, setMatrix] = useState<Matrix>([]);
   const [sourceChoice, setSourceChoice] = useState<string>();
   const [mobileView, setMobileView] = useState<'pattern' | 'source'>('pattern');
+  const [canvasMode, setCanvasMode] = useState<CanvasMode>('view');
   const [busy, setBusy] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editRequest, setEditRequest] = useState('');
@@ -38,7 +39,6 @@ export function App() {
   const [packSize, setPackSize] = useState(() => Number(localStorage.getItem('beadstudio.packSize') ?? 1000));
   const [packPrice, setPackPrice] = useState(() => Number(localStorage.getItem('beadstudio.packPrice') ?? 12));
   const [wastePercent, setWastePercent] = useState(() => Number(localStorage.getItem('beadstudio.wastePercent') ?? 10));
-  const sourceAdjustments = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
     localStorage.setItem('beadstudio.packSize', String(packSize));
@@ -95,6 +95,7 @@ export function App() {
     setImage(source);
     setSourceChoice(undefined);
     setMobileView('pattern');
+    setCanvasMode('view');
     applyPattern(version);
   }
 
@@ -320,10 +321,10 @@ export function App() {
         <button type="button" aria-pressed={mobileView === 'pattern'} onClick={() => setMobileView('pattern')}>拼豆图纸</button>
         <button type="button" aria-pressed={mobileView === 'source'} onClick={() => setMobileView('source')}>对照图片</button>
       </div>}
-      <div className="review-layout">
+      <div className={canvasMode === 'settings' ? 'review-layout is-adjusting' : 'review-layout'}>
         <div className={`review-workspace${image ? ' has-comparison' : ''}`}>
           <div className="review-left-stack">
-          {pattern && difficulty && <section className="pixel-panel difficulty-panel">
+          {canvasMode !== 'settings' && pattern && difficulty && <section className="pixel-panel difficulty-panel">
             <div className="panel-heading"><h2>制作难度评估</h2><span className={`difficulty-badge difficulty-${difficulty.level}`}>{difficulty.level}</span></div>
             <div className="panel-content">
               <div className="difficulty-facts">
@@ -339,10 +340,8 @@ export function App() {
                       : '当前图纸可按现有尺寸制作；如果更看重清晰度，也可以尝试增大图纸尺寸。'}</p>
                 </div>
                 {image && nextBoardSize && <button type="button" disabled={busy || !!editProgress || !!revision} onClick={() => {
-                  if (sourceAdjustments.current) {
-                    sourceAdjustments.current.open = true;
-                    sourceAdjustments.current.scrollIntoView({behavior: 'smooth', block: 'center'});
-                  }
+                  setCanvasMode('settings');
+                  setMobileView('pattern');
                 }}>调整尺寸</button>}
               </div>
             </div>
@@ -360,7 +359,7 @@ export function App() {
               </div>
               {pattern && pattern.project !== image.project &&
                 <p className="warning">这张来源图属于另一个项目。</p>}
-              {canEditArtwork && <div className="artwork-edit">
+              {canvasMode !== 'settings' && canEditArtwork && <div className="artwork-edit">
                 <button type="button" className="primary-button" disabled={busy || !!editProgress}
                   aria-expanded={editOpen}
                   onClick={() => {setEditOpen(!editOpen); setEditError('');}}>用 AI 修改</button>
@@ -373,22 +372,6 @@ export function App() {
                   <button type="submit" disabled={!editRequest.trim() || busy || !!editProgress}>修改并重转</button>
                 </form>}
               </div>}
-              <details ref={sourceAdjustments} className="source-adjustments" hidden={!!editProgress || !!revision}>
-                <summary>调整与重转</summary>
-                <SourceSettings key={image.id} image={image} pattern={pattern} busy={busy}
-                  onEdit={settings => void run(async () => {
-                    const edited = await api<Version>('/images/' + image.id + '/edit', settings);
-                    setImage(edited);
-                    setSourceChoice(edited.id);
-                  })}
-                  onConvert={settings => {
-                    if (!guard()) return;
-                    void run(async () => {
-                      const version = await api<Version>('/images/' + image.id + '/convert', settings);
-                      await loadPattern(version);
-                    });
-                  }} />
-              </details>
             </div>
           </section>}
           </div>
@@ -399,7 +382,7 @@ export function App() {
             <div className="panel-content">
               {status && <p className="warning" role="alert">{status}</p>}
               {busy && <p role="status">处理中…</p>}
-              {artworkCheck && !revision && <div className="artwork-check-card">
+              {canvasMode !== 'settings' && artworkCheck && !revision && <div className="artwork-check-card">
                 <div><strong>底稿检查</strong><p>{artworkCheckMessage(artworkCheck)}</p></div>
                 {canRedraw && <button className="primary-button redraw-button" type="button"
                   disabled={dirty || busy || !!editProgress} onClick={() => void redrawArtwork()}>
@@ -412,12 +395,21 @@ export function App() {
                 </button>}
                 {(canRedraw || redrawVersion) && dirty && <small>请先保存画布修改。</small>}
               </div>}
-              {warnings.multipleComponents &&
+              {canvasMode !== 'settings' && warnings.multipleComponents &&
                 <p className="warning">图案有分离部分，请确认是否需要单独制作。</p>}
-              {warnings.insufficientMargin &&
+              {canvasMode !== 'settings' && warnings.insufficientMargin &&
                 <p className="warning">部分边距偏小，请在导出前检查边缘。</p>}
               {pattern ? <div inert={!!editProgress || !!revision}>
-                <BeadCanvas matrix={matrix} palette={palette} onChange={setMatrix} resetKey={pattern.id} />
+                <BeadCanvas matrix={matrix} palette={palette} onChange={setMatrix} resetKey={pattern.id}
+                  mode={canvasMode} onModeChange={setCanvasMode} disabled={busy}
+                  settings={image && <SourceSettings key={pattern.id} image={image} pattern={pattern} busy={busy}
+                    onConvert={settings => {
+                      if (!guard()) return;
+                      void run(async () => {
+                        const version = await api<Version>('/images/' + image.id + '/convert', settings);
+                        await loadPattern(version);
+                      });
+                    }} />} />
               </div>
                 : <div className="review-empty">
                   <span className="pixel-icon icon-grid" aria-hidden="true" />
@@ -427,7 +419,7 @@ export function App() {
             </div>
           </section>
         </div>
-        <aside className="review-sidebar">
+        {canvasMode !== 'settings' && <aside className="review-sidebar">
           {pattern && <section className="pixel-panel review-materials">
             <div className="panel-heading"><h2>材料统计</h2></div>
             <div className="panel-content">
@@ -471,7 +463,7 @@ export function App() {
                 </div>}
             </div>
           </section>}
-        </aside>
+        </aside>}
       </div>
     </main>}
   </>;

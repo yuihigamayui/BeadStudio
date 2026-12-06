@@ -6,6 +6,12 @@ export type Strategy = {
   subject_scale: number;
 };
 
+export type ConversionSettings = Strategy & {
+  size: number;
+  colors: number | null;
+  adjustments?: {brightness: number; contrast: number; crop?: number[]};
+};
+
 export type Version = {
   id: string;
   project: string;
@@ -14,7 +20,8 @@ export type Version = {
   source?: string;
   role?: 'reference' | 'artwork' | 'blindbox';
   matrix?: Matrix;
-  strategy?: Strategy;
+  strategy?: Strategy & {colors?: number | null};
+  palette?: {max_colors?: number | null};
   title?: string;
   pending_artwork_edit?: boolean;
   sample?: boolean;
@@ -74,10 +81,11 @@ export type Run = Partial<Review> & {
   error?: {message: string};
 };
 
-export async function api<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch('/api' + path, body instanceof FormData
+export async function api<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const options: RequestInit = body instanceof FormData
     ? {method: 'POST', body}
-    : body ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {});
+    : body ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {};
+  const response = await fetch('/api' + path, {...options, signal});
   if (!response.ok) {
     const failure = await response.json();
     throw new Error(typeof failure.detail === 'string' ? failure.detail : '请求失败，请检查输入后重试。');

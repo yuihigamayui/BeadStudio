@@ -18,12 +18,5 @@ export function GenerationControls({ value, onChange }: { value: Strategy; onCha
         <option value="crop">等比裁剪</option>
       </select>
     </label>
-    <label>主体缩放 {value.subject_scale.toFixed(2)}
-      <input type="range" min="0.5" max="2" step="0.05" value={value.subject_scale}
-        onChange={e => onChange({ ...value, subject_scale: +e.target.value })}/>
-    </label>
-    <p>{value.algorithm !== 'V3'
-      ? '上传透明底 PNG。保留主体的主要色块和边缘，透明区域在图纸上留空。'
-      : '用 PIA 将照片简化为色块，再匹配 MARD 社区色卡。放大可能裁去边缘。'}</p>
   </div>;
 }

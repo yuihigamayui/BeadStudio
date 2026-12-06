@@ -63,5 +63,12 @@ def png_bytes(image):
     return buffer.getvalue()
 
 
+def pixel_pattern(matrix, palette):
+    occupied = matrix != None
+    rgb = np.full((*matrix.shape, 3), 255, dtype=np.uint8)
+    rgb[occupied] = palette.set_index('id').loc[matrix[occupied], ['r', 'g', 'b']].to_numpy()
+    return Image.fromarray(np.dstack([rgb, occupied.astype(np.uint8) * 255]))
+
+
 def matrix_csv(matrix):
     return pd.DataFrame(matrix).to_csv(index=False, header=False).encode('utf-8-sig')

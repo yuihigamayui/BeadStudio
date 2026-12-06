@@ -233,6 +233,7 @@ label { font-size: 13px; }
 .sample-button span { margin-left: 3px; }
 
 .review-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(225px, 265px); gap: 20px; align-items: start; }
+.review-layout.is-adjusting { grid-template-columns: minmax(0, 1fr); }
 .review-workspace, .review-sidebar { display: grid; min-width: 0; gap: 22px; }
 .review-left-stack { display: grid; min-width: 0; align-content: start; gap: 18px; }
 .version-browser { display: flex; align-items: center; gap: 18px; padding: 11px 14px; margin-bottom: 16px; }
@@ -257,10 +258,32 @@ label { font-size: 13px; }
 }
 .canvas.source-comparison { display: grid; place-items: center; width: 100%; aspect-ratio: 1; border: 1px solid var(--ink); }
 .source-comparison img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
-.source-adjustments { margin-top: 13px; font-size: 13px; }
-.source-adjustments summary { cursor: pointer; font-weight: 700; }
-.source-settings { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); }
+.canvas-edit-modes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.canvas-edit-modes button { padding: 6px 12px; font-size: 13px; font-weight: 700; }
+.canvas-edit-modes button[aria-pressed=true] { background: var(--lavender); box-shadow: inset 0 -2px var(--violet); }
+.exit-adjustment { margin-inline-start: auto; }
+.source-settings {
+  display: grid; gap: 10px; padding: 12px;
+  border: 1px solid var(--line); background: var(--paper);
+}
 .source-settings select { max-width: 100%; }
+.spec-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 14px; }
+.spec-fields label { margin: 0; }
+.spec-fields label:not(.inline-field) { display: grid; gap: 4px; font-weight: 700; }
+.spec-fields label.inline-field { min-height: 34px; }
+.spec-zoom input { width: 110px; }
+.source-advanced { border-top: 1px solid var(--line); padding-top: 8px; }
+.source-advanced summary { font-size: 13px; cursor: pointer; font-weight: 700; }
+.spec-preview-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.spec-preview-bar .source-options, .spec-preview-bar p { margin: 0; }
+.spec-board-preview { position: relative; aspect-ratio: 1.15; max-height: 440px; }
+.spec-board-preview img {
+  display: block; position: absolute; inset: 12px; width: calc(100% - 24px); height: calc(100% - 24px);
+  object-fit: contain; image-rendering: pixelated;
+}
+.canvas.spec-crop-workspace { width: 100%; min-height: 100px; border: 1px solid var(--ink); }
+.spec-crop-workspace .source-canvas-scroll > .canvas { margin-inline: auto; cursor: crosshair; }
+.spec-actions { display: flex; justify-content: end; }
 .source-tools label { max-width: 100%; }
 .review-empty { display: grid; justify-items: center; gap: 14px; padding: 65px 10px; color: var(--muted); text-align: center; }
 .review-empty .pixel-icon { transform: scale(2); color: var(--violet); margin-bottom: 4px; }
@@ -272,6 +295,7 @@ label { font-size: 13px; }
 .canvas-view-tools .canvas-mode-button[aria-expanded=true] { background: var(--lavender); }
 .canvas-view-tools button, .canvas-edit-tools button { font-size: 12px; padding: 5px 8px; }
 .source-canvas-scroll { width: 100%; overflow-x: auto; }
+.source-canvas-scroll .canvas { touch-action: none; }
 .source-tools input { width: 92px; }
 .editor-colors, .editor-batch { padding: 10px; border: 1px solid var(--line); margin-top: 12px; }
 .editor-colors summary, .editor-batch summary { cursor: pointer; font-size: 13px; }

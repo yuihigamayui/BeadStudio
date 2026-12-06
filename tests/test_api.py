@@ -1,3 +1,4 @@
+from base64 import b64decode
 import io
 import sys
 import numpy as np
@@ -41,6 +42,38 @@ def test_invalid(tmp_path,monkeypatch):
  monkeypatch.setattr(m,'DATA',tmp_path);c=TestClient(m.app)
  assert c.post('/api/projects',files={'file':('x',b'bad')}).status_code==400
  assert c.get('/api/versions/missing').status_code==404
+
+
+def test_conversion_preview_matches_saved_grid_without_creating_versions(tmp_path, monkeypatch):
+    monkeypatch.setattr(m, 'DATA', tmp_path)
+    client = TestClient(m.app)
+    draft = Image.new('RGBA', (64, 64))
+    draft.paste('#ba603e', (12, 14, 49, 48))
+    draft.paste('#72905d', (24, 23, 36, 37))
+    source = io.BytesIO()
+    draft.save(source, format='PNG')
+    image = client.post('/api/projects', files={'file': ('draft.png', source.getvalue(), 'image/png')}).json()
+    path = f"/api/images/{image['id']}"
+    settings = {
+        'size': 29, 'colors': 7, 'fit': 'pad', 'subject_scale': 1.2,
+        'adjustments': {'brightness': 1.15, 'contrast': 1.05, 'crop': [5, 4, 58, 59]},
+    }
+    preview = client.post(path + '/conversion-preview', json=settings)
+    assert preview.status_code == 200
+    assert client.get('/api/projects').json() == [image]
+    assert len(list(tmp_path.glob('*.png'))) == 1
+    preview_grid = Image.open(io.BytesIO(b64decode(preview.json()['png'])))
+    assert preview_grid.size == (29, 29)
+
+    saved = client.post(path + '/convert', json=settings)
+    assert saved.status_code == 200
+    pattern = saved.json()
+    assert 'adjustments' not in pattern['strategy']
+    adjusted = client.get('/api/versions/' + pattern['source']).json()
+    assert adjusted['parent'] == image['id'] and adjusted['operation'] == settings['adjustments']
+    exported = client.get('/api/patterns/' + pattern['id'] + '/export/png')
+    grid = Image.open(io.BytesIO(exported.content)).resize(preview_grid.size, Image.Resampling.NEAREST)
+    assert grid.tobytes() == preview_grid.tobytes()
 
 def test_legacy_palette_keeps_its_colors(tmp_path,monkeypatch):
  monkeypatch.setattr(m,'DATA',tmp_path);c=TestClient(m.app)

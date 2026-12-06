@@ -1,4 +1,5 @@
 import io, json, sqlite3, uuid, os
+from base64 import b64encode
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps, ImageEnhance
@@ -7,7 +8,7 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from backend.palette import load_palette
-from backend.pattern_generator import render_pattern, png_bytes, usage_table
+from backend.pattern_generator import pixel_pattern, render_pattern, png_bytes, usage_table
 from backend.generation import MARD_ALGORITHMS, Strategy, generate
 from backend.design_workflow import design_routes
 from backend.blindbox.routes import blindbox_routes
@@ -76,31 +77,70 @@ class Edit(BaseModel):
     brightness:float=Field(1,ge=0,le=3)
     contrast:float=Field(1,ge=0,le=3)
     crop:list[int]|None=None
+def adjust_image(image: Image.Image, settings: Edit) -> Image.Image:
+    if settings.crop:
+        if len(settings.crop) != 4:
+            raise HTTPException(422, '裁剪框需要四个坐标')
+        left, top, right, bottom = settings.crop
+        if not (0 <= left < right <= image.width and 0 <= top < bottom <= image.height):
+            raise HTTPException(422, '裁剪框超出图片')
+        image = image.crop((left, top, right, bottom))
+    bright = ImageEnhance.Brightness(image).enhance(settings.brightness)
+    return ImageEnhance.Contrast(bright).enhance(settings.contrast)
+
+
+def store_adjusted_image(version, image: Image.Image, settings: Edit):
+    name = uuid.uuid4().hex + '.png'
+    image.save(DATA / name)
+    return put(version['project'], 'image', version['id'], {
+        'file': name, 'width': image.width, 'height': image.height, 'operation': settings.model_dump(),
+    })
+
+
 @app.post('/api/images/{ident}/edit')
-def edit(ident:str,body:Edit):
-    v=get(ident)
-    if v['kind']!='image': raise HTTPException(400,'非图片版本')
-    im=Image.open(DATA/v['file'])
-    if body.crop:
-        if len(body.crop)!=4: raise HTTPException(422,'裁剪框需要四个坐标')
-        x,y,r,b=body.crop
-        if not 0<=x<r<=im.width or not 0<=y<b<=im.height: raise HTTPException(422,'裁剪框超出图片')
-        im=im.crop((x,y,r,b))
-    im=ImageEnhance.Contrast(ImageEnhance.Brightness(im).enhance(body.brightness)).enhance(body.contrast)
-    name=uuid.uuid4().hex+'.png'; im.save(DATA/name)
-    return put(v['project'],'image',ident,{'file':name,'width':im.width,'height':im.height,'operation':body.model_dump()})
+def edit(ident: str, body: Edit):
+    version = get(ident)
+    if version['kind'] != 'image':
+        raise HTTPException(400, '非图片版本')
+    with Image.open(DATA / version['file']) as image:
+        return store_adjusted_image(version, adjust_image(image, body), body)
+
+
 class Convert(Strategy):
-    pass
-@app.post('/api/images/{ident}/convert')
-def convert(ident:str,body:Convert):
-    v=get(ident)
-    if v['kind']!='image': raise HTTPException(400,'非图片版本')
+    adjustments: Edit | None = None
+
+
+def convert_image(version, settings: Convert):
+    if version['kind'] != 'image':
+        raise HTTPException(400, '非图片版本')
     try:
-        with Image.open(DATA/v['file']) as source:
-            ids,_,_,metrics=generate(source,body)
+        with Image.open(DATA / version['file']) as source:
+            adjusted = adjust_image(source, settings.adjustments) if settings.adjustments else None
+            ids, _, _, metrics = generate(adjusted if adjusted is not None else source, settings)
     except (ValueError, RuntimeError) as exc:
-        raise HTTPException(422,'图纸生成失败：'+str(exc)) from exc
-    return put(v['project'],'pattern',ident,{'source':ident,'matrix':ids.tolist(),'strategy':body.model_dump(),'metrics':metrics})
+        raise HTTPException(422, '图纸生成失败：' + str(exc)) from exc
+    return ids, metrics, adjusted
+
+
+@app.post('/api/images/{ident}/conversion-preview')
+def conversion_preview(ident: str, body: Convert):
+    matrix, _, _ = convert_image(get(ident), body)
+    preview = png_bytes(pixel_pattern(matrix, load_palette()))
+    return {'png': b64encode(preview).decode('ascii')}
+
+
+@app.post('/api/images/{ident}/convert')
+def convert(ident: str, body: Convert):
+    version = get(ident)
+    matrix, metrics, adjusted = convert_image(version, body)
+    if adjusted is not None and body.adjustments is not None:
+        version = store_adjusted_image(version, adjusted, body.adjustments)
+    return put(version['project'], 'pattern', version['id'], {
+        'source': version['id'], 'matrix': matrix.tolist(),
+        'strategy': body.model_dump(exclude={'adjustments'}), 'metrics': metrics,
+    })
+
+
 class Save(BaseModel):
     matrix:list[list[str|None]]
 @app.post('/api/patterns/{ident}/save')
@@ -130,12 +170,8 @@ def export(ident:str,kind:str):
     if kind == 'numbered':
         image = render_pattern(matrix, palette)
     elif kind == 'png':
-        occupied = matrix != None
-        rgb = np.full((*matrix.shape, 3), 255, dtype=np.uint8)
-        rgb[occupied] = palette.set_index('id').loc[matrix[occupied], ['r', 'g', 'b']].to_numpy()
-        rgba = np.dstack([rgb, occupied.astype(np.uint8) * 255])
         height, width = matrix.shape
-        image = Image.fromarray(rgba).resize((width * 16, height * 16), Image.Resampling.NEAREST)
+        image = pixel_pattern(matrix, palette).resize((width * 16, height * 16), Image.Resampling.NEAREST)
     else:
         raise HTTPException(404, '未知导出类型')
     return Response(png_bytes(image), media_type='image/png')
