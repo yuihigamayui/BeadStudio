@@ -1,0 +1,466 @@
+\documentclass[UTF8,fontset=none,zihao=-4,a4paper]{ctexart}
+\usepackage[left=24mm,right=24mm,top=22mm,bottom=22mm,headheight=15pt]{geometry}
+\usepackage{amsmath,graphicx,xcolor,booktabs,tabularx,array,caption,fancyhdr,enumitem,hyperref,lastpage,needspace}
+\usepackage{placeins}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage{unicode-math}
+\setmathfont{texgyretermes-math.otf}
+\newcommand{\officefonts}{/Applications/Microsoft Word.app/Contents/Resources/DFonts/}
+\IfFileExists{\officefonts Simsun.ttc}{%
+  \setCJKmainfont[Path=\officefonts,FontIndex=0,BoldFont=SimHei.ttf,BoldFeatures={FontIndex=0}]{Simsun.ttc}
+  \setCJKsansfont[Path=\officefonts,BoldFont=SimHei.ttf]{SimHei.ttf}
+  \setCJKmonofont[Path=\officefonts,FontIndex=0]{Simsun.ttc}
+  \setmainfont[Path=\officefonts,BoldFont=timesbd.ttf,ItalicFont=timesi.ttf,BoldItalicFont=timesbi.ttf]{times.ttf}
+}{%
+  \IfFontExistsTF{SimSun}{%
+    \setCJKmainfont[BoldFont=SimHei]{SimSun}
+    \setCJKsansfont[BoldFont=SimHei]{SimHei}
+    \setCJKmonofont{SimSun}
+  }{%
+    \setCJKmainfont[BoldFont=FandolHei-Regular.otf]{FandolSong-Regular.otf}
+    \setCJKsansfont[BoldFont=FandolHei-Bold.otf]{FandolHei-Regular.otf}
+    \setCJKmonofont{FandolFang-Regular.otf}
+  }
+  \IfFontExistsTF{Times New Roman}{\setmainfont{Times New Roman}}{\setmainfont[BoldFont=texgyretermes-bold.otf,ItalicFont=texgyretermes-italic.otf,BoldItalicFont=texgyretermes-bolditalic.otf]{texgyretermes-regular.otf}}
+}
+\setsansfont[BoldFont=texgyreheros-bold.otf,ItalicFont=texgyreheros-italic.otf,BoldItalicFont=texgyreheros-bolditalic.otf]{texgyreheros-regular.otf}
+\definecolor{Ink}{HTML}{171717}
+\definecolor{Muted}{HTML}{4C4C4C}
+\definecolor{Purple}{HTML}{292929}
+\definecolor{Rule}{HTML}{B6B6B6}
+\definecolor{Pale}{HTML}{F1F1F1}
+\definecolor{Teal}{HTML}{39685A}
+\hypersetup{colorlinks=true,linkcolor=Purple,citecolor=Purple,urlcolor=Purple,
+  pdftitle={拼豆图纸生成系统 BeadStudio 的设计与实现},
+  pdfsubject={数据分析实践课程报告}}
+\graphicspath{{figures/}}
+\setlength{\parindent}{2em}
+\setlength{\parskip}{.19em plus .03em minus .02em}
+\linespread{1.16}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.21}
+\setcounter{tocdepth}{1}
+\hypersetup{bookmarksdepth=2}
+\setlist[itemize]{leftmargin=2.2em,itemsep=.25em,topsep=.25em}
+\ctexset{
+ section={format=\Large\sffamily\bfseries\color{Ink},name={,},number=\arabic{section},beforeskip=1.1em,afterskip=.52em},
+ subsection={format=\normalsize\sffamily\bfseries\color{Purple},beforeskip=.76em,afterskip=.2em}
+}
+\captionsetup{font=small,labelfont=bf,labelsep=quad,skip=5pt,hypcap=false,justification=raggedright,singlelinecheck=false}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\rmfamily\color{Muted}BeadStudio}
+\fancyhead[R]{\small\color{Muted}数据分析实践课程报告}
+\fancyfoot[R]{\small\color{Muted}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\newcommand{\reportfig}[4][.98]{%
+ \par\vspace{.25em}\noindent\begin{minipage}{\linewidth}
+ \centering\includegraphics[width=#1\linewidth]{#2}
+ \captionof{figure}{#3}\label{#4}
+ \end{minipage}\par\vspace{.23em}}
+\newcommand{\starttable}[2]{\par\vspace{.2em}\noindent\begin{minipage}{\linewidth}
+ \captionof{table}{#1}\label{#2}\small}
+\newcommand{\stoptable}{\end{minipage}\par\vspace{.23em}}
+\newcommand{\tip}[1]{\par\vspace{.35em}\noindent\begingroup\setlength{\fboxsep}{9pt}
+ \colorbox{Pale}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\small #1}}\endgroup\par\vspace{.25em}}
+\newcommand{\people}{\rule{7.6cm}{0.35pt}}
+\newcommand{\studentids}{\rule{7.6cm}{0.35pt}}
+\raggedbottom
+\clubpenalty=6000
+\widowpenalty=6000
+\begin{document}\color{Ink}
+\XeTeXgenerateactualtext=1
+\begin{center}
+{\small\sffamily 数据分析实践课程报告\par}
+\vspace{3mm}
+{\fontsize{22}{31}\selectfont\sffamily\bfseries 拼豆图纸生成系统 BeadStudio 的设计与实现\par}
+\vspace{4mm}
+{\small 小组成员 \rule{4.0cm}{0.4pt}\qquad 学号 \rule{4.0cm}{0.4pt}\par}
+\end{center}
+\section*{摘要}
+
+随着拼豆手工在年轻群体中的流行，越来越多的玩家希望将喜欢的照片、动漫人物或原创图案制作成拼豆作品。然而，从一张普通图片到一份可以直接使用的拼豆图纸，仍然需要解决图案简化、颜色匹配和材料统计等问题。通过分析小红书平台上的 4,272 条拼豆相关评论，我们发现，自定义图纸制作、缺色替换和材料准备是玩家在制作过程中遇到的几类典型困难。
+
+针对这些问题，我们设计并实现了拼豆图纸生成系统 BeadStudio。考虑到现有图像生成模型在精确控制网格和统计材料数量方面存在困难，系统采用 \textbf{AI 底稿生成与传统图像处理算法相结合}的方式，将用户提供的图片或文字描述转换为符合实际拼豆规格的图纸。在此基础上，系统还提供\textbf{图纸编辑、图案盲盒、制作难度评估和材料成本估算}等功能。
+
+\noindent\textbf{关键词}\quad 拼豆图纸\quad 评论分析\quad 颜色量化\quad 图像生成\quad 材料估算
+{\small\linespread{1.02}\selectfont\tableofcontents}
+\clearpage
+
+
+\section{项目背景与目标}
+
+拼豆是一种利用彩色塑料豆制作像素图案的手工活动。制作时，玩家需要按照图纸将不同颜色的拼豆逐一摆放在方板上，再通过加热使相邻的拼豆粘合，最终得到完整的作品。在这一过程中，图纸直接决定了作品的外观和所需材料。对于已有图纸的作品，玩家只需要按照标注的色号进行摆放即可。然而，当玩家希望将自己的宠物照片、喜欢的动漫角色或原创插画制作成拼豆时，如何获得一张合适的图纸就成为了首先需要解决的问题。
+
+目前已有一些在线工具能够将图片转换为拼豆图纸，用户上传图片并设置方板尺寸后，即可获得对应的像素图案 \cite{craftpatterns,beadmaker}。然而，普通图片通常包含丰富的背景和细节。受方板尺寸限制，直接缩小图片容易使主体轮廓模糊，一些不需要的背景元素也会被保留下来。对于希望制作个性化作品的玩家，还需要进一步调整图案和配色。
+
+除了图纸本身，实际制作还涉及材料准备。例如，当玩家缺少图纸中指定的某种颜色时，就需要考虑能否使用已有的颜色替代，以及替换后是否会影响成品效果。为进一步了解玩家在这些环节中遇到的困难，我们对小红书拼豆社区的相关讨论进行了收集和分析。
+
+\section{基于小红书评论的用户需求分析}
+\subsection{拼豆笔记与评论的采集和清洗}
+
+小红书的拼豆笔记既有成品展示，也有转图和配色教程。读者常在作品下询问图纸来源、制作方法或某个色号。把评论和它所回复的笔记保存在一起，才容易区分读者指的是图中的成品、原图还是所用的材料。
+
+我们用 MediaCrawler\cite{crawler} 按八个关键词检索笔记，覆盖拼豆图纸、转图工具、初学者和色号等话题。采集到的 318 条笔记记录和 5,192 条评论记录中，有一部分出现在多次检索结果里。我们分别按笔记 ID 和评论 ID 去重，得到 277 篇笔记和 4,506 条评论。随后关联原帖，去掉空文本和无法对应原帖的记录，统一空格与换行，并只保留直接回复笔记的一级评论。最终用于分析的是 250 篇笔记下的 4,272 条评论。
+
+从图\ref{fig:sampling}可以看到，检索“拼豆图纸”和“拼豆缺色”返回的笔记较多，每篇笔记下采集到的评论也从 1 条到 32 条不等。同一作品引发的集中讨论会增加某些词的出现次数。我们检索了全部评论中的常见表达，又从不同笔记中各抽一条评论细读，以免少数作品的讨论占据大部分样本。
+
+\reportfig[.97]{sampling.pdf}{检索词对应的笔记数量（左）与清洗后每篇笔记的评论数分布（右）。}{fig:sampling}
+
+\subsection{评论检索与抽样分类}
+
+全量检索用来确定同类问题是否出现在不同作品下。我们为六组话题编写匹配表达式，一条评论可以命中多组。图\ref{fig:screen}中，“缺色或替代色”匹配到 452 条评论，分布在 62 篇笔记下。缺色问题在许多作品下都有人提及，但由于“拼豆缺色”本身就是检索词，这个数量不能直接换算成玩家缺色的比例。
+
+\reportfig[.9]{screening.pdf}{六组表达式在 4,272 条评论中的检索结果。横轴为匹配评论条数。}{fig:screen}
+
+仅凭用词还难以辨认用户想让工具做什么。例如，同样提到“图纸”，有人在找别人展示的原图，有人是请人把自家猫咪的照片做成图纸。我们随机抽取 80 篇笔记，在每篇笔记内去掉重复文本，再随机选取一条评论，结合原帖按主要意思归类。
+
+80 条评论中，34 条提出了可以辨认的具体问题。其余评论里有 33 条是晒图、致谢等一般互动，还有 13 条缺少判断所需的上下文。下文讨论的是这 34 条具体提问所表达的需求。
+
+\subsection{玩家需求与功能选择}
+
+图\ref{fig:topics}中，与图纸来源有关的提问可以分成两类。8 条在问怎么转图、用什么工具，5 条在寻找已经见过的图纸。两者都缺图纸，但要做出自己的作品，需要把新图片转换为方格。要找回已有作品，则需要检索图纸来源。我们选择实现前一种功能。
+
+\reportfig[.87]{fig2-demands.png}{34 条具体提问的主要内容。每条只计入一个类别。}{fig:topics}
+
+另一组问题出现在玩家拿到图纸之后。12 条提问涉及色号识别或替换。一位玩家没有 H18 和 G15，询问能否用手边的 G14 替代。色卡能显示三种豆的颜色，但替换是否合适还取决于这些豆在图上构成什么。系统因而提供整图换色预览，玩家可以在原有图案中直接比较。
+
+另有新手问是否需要买齐 221 色、怎样购买更便宜。对已经选定作品的人，一种可以计算的答案是从该图的实际用量出发，按包装规格列出采购数量。表\ref{tab:needs}汇总了各类提问，也区分了本项目处理的环节和未涉及的部分。
+
+\starttable{34 条具体提问及其与系统设计的关系}{tab:needs}
+\begin{tabularx}{\linewidth}{@{}l r Y@{}}\toprule
+评论主题 & 条数 & 项目中的处理方式\\\midrule
+辨认色号或找替代色 & 12 & 画布标注色号，可选择替代色并预览整图换色效果。替换色由用户决定。\\
+转图方法或工具 & 8 & 用 AI 准备底稿或上传已有图片，按方板和色数转图。\\
+寻找现成图纸或参考图 & 5 & 未提供已有作品的以图搜图功能。\\
+熨烫与成品效果 & 4 & 提供数字配色预览，未模拟熨烫后的变形和粘合。\\
+难度或制作时间 & 3 & 按豆数和换色情况提示难度，未预测工时。\\
+备料数量或费用 & 2 & 统计每种豆的颗数，按用户填写的包装规格和价格估算支出。\\\bottomrule
+\end{tabularx}\stoptable
+
+转图、换色和备料看似发生在不同阶段，其实都依赖图纸明确记录每格的豆色。如果只给玩家一张外观接近成品的图片，仍无法据此替换指定色号或统计材料。由此，我们把生成方案的判断标准定为方板尺寸准确、每格豆色唯一、逐色用量与图纸相符。
+
+\section{图像模型直接生成施工图的试验}
+图像生成模型能够按文字要求绘制人物，也能模仿带网格和图例的拼豆图纸。如果它可以同时满足上述三项要求，用户只需描述图案，就能获得施工图和材料表。我们先用 GPT Image 尝试这种最直接的方案。
+
+我们选用的 MARD 色卡为每种实体豆色规定了一个编号。测试要求绘制一个戴墨镜的男孩和一枚“李”字徽章，方板为 $48\times48$ 格，每格只用一种 MARD 色卡上的颜色，并在图例中列出逐色用量。图\ref{fig:audit}中，人物造型与徽章文字均可辨认。从整张图缩小后的外观看，它已经具备了施工图的形式。
+
+\reportfig[.92]{audit.pdf}{GPT Image 直接生成的施工图与墨镜局部。弧形镜框穿过了格子内部。}{fig:audit}
+
+实际摆放时，问题首先出现在镜框上。放大图中，镜框弧线穿过一个格子的内部，玩家无法只放一颗豆就同时表现镜片和镜框。我们又沿空白背景数出格线，并换一处位置复核。横纵方向都各有 50 条含边界的格线，实际留出了 49 格。表\ref{tab:audit}将格数、单格填色及图例与原要求对照。
+
+\starttable{GPT Image 直接生成的施工图与制作要求对照}{tab:audit}
+\begin{tabularx}{\linewidth}{@{}l l Y@{}}\toprule
+核验项目 & 要求 & 实际结果\\\midrule
+方板尺寸 & $48\times48$ 格 & 横纵各有 50 条含边界的格线，对应 $49\times49$ 格。\\
+单格颜色 & 每格至多一种豆色 & 墨镜的弧形边缘穿过格子，格内出现两色。\\
+色号数 & 标注与图例相符 & 标注 14 色，图例列出 15 色。\\
+材料总数 & 等于各色颗数之和 & 标注 1,841 颗，逐项求和为 1,869 颗。\\\bottomrule
+\end{tabularx}\stoptable
+
+材料表的误差与绘画质量是两个不同的问题。即使保留这次生成的人物造型，使用者仍须重划方格，逐格决定豆色，再重新计数。我们因此在 BeadStudio 中保留图像模型的设计能力，让它输出不带格线的图案底稿。格线、色号和数量则从程序生成的同一份网格推导。
+
+\section{系统总体设计}
+
+\subsection{图纸生成与修改流程}
+
+从一张参考图开始时，作品有两个可以独立修改的阶段。先决定主体的造型，得到底稿，再确定它在方板上的大小和配色，得到图纸。改变发型需要回到底稿重画，而修改某一颗豆，只需在图纸上改色。图\ref{fig:architecture}用返回箭头标出了这两种修改的位置。
+
+\begin{center}
+\resizebox{.99\linewidth}{!}{\input{figures/system-workflow.tex}}
+\captionof{figure}{BeadStudio 的创作与修改流程。绿色回线标出补充要求和修改后返回审图的位置。}\label{fig:architecture}
+\end{center}
+
+完整的 AI 设计流程适用于只有照片或文字想法的情况。已经画好底稿的用户可以直接从转换一步开始。我们还为未选定题材的人提供了图案盲盒，抽出的图案已有逐格配色，同样可以进入审图页。这三个入口共用后面的编辑和备料功能。
+
+\subsection{系统架构}
+BeadStudio 采用前后端分离的架构，主要由前端交互界面、后端处理服务和数据存储三个部分组成（图\ref{fig:layers}）。
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small,box/.style={draw=black!50,fill=teal!5,rounded corners=2pt,align=center,minimum height=.67cm,minimum width=3.6cm},arr/.style={-{Stealth[length=1.5mm]},draw=black!65}]
+\node[box] (a) at (0,0){前端交互界面 React};
+\node[box] (b) at (0,-1.03){后端处理服务 FastAPI};
+\node[box] (c) at (-4.2,-2.14){AI 图案设计};
+\node[box] (d) at (0,-2.14){拼豆图纸转换};
+\node[box] (e) at (4.2,-2.14){图纸编辑与材料统计};
+\node[box] (f) at (0,-3.28){数据存储};
+\node[box] (g) at (-2.1,-4.4){SQLite 数据库};
+\node[box] (h) at (2.1,-4.4){图片文件};
+\draw[arr](a)--(b);
+\foreach \k in {c,d,e}{\draw[arr](b)--(\k);\draw[arr](\k)--(f);}
+\draw[arr](f)--(g);\draw[arr](f)--(h);
+\end{tikzpicture}
+\captionof{figure}{BeadStudio 系统架构。}\label{fig:layers}
+\end{center}
+
+前端基于 React 实现，主要负责图片上传、参数设置、图纸展示和交互式编辑。用户提交设计要求后，前端将相关数据发送至后端，并在任务完成后展示生成结果。
+
+后端基于 FastAPI 实现，负责调用图像生成模型、执行拼豆图纸转换算法以及统计材料用量。例如，当用户上传一张照片并选择 AI 设计时，后端会先生成适合拼豆制作的底稿，再将其转换为指定尺寸的拼豆图纸。
+
+系统使用 SQLite 保存图纸内容、转换参数和版本信息，参考图及生成的底稿则以图片文件的形式保存。用户可以基于同一份底稿生成不同规格的图纸，也可以保留修改前后的多个版本。
+
+\subsection{拼豆图纸的数据表示}
+图纸在程序中是一张与方板大小相同的二维表。每个位置只允许填写一个实际豆色的编号，也可以留空。例如，一排三个位置如果依次记录 M14、空、G18，施工图就会在左右两格分别标注 M14 和 G18，中间的位置无需摆豆。
+
+材料表可以直接从这张表算出。程序按行读取格子，每读到一个色号，就给它的数量加一。以换色为例，若将一颗 M14 换为 G18，格子的位置保持不变，重新计数时 M14 少一颗，G18 多一颗。计数的前提是每格都有确定的色号。怎样把一张颜色连续的图片配成这样的网格，是转图方法的关键。
+
+\section{图案设计与拼豆图纸生成}
+
+\subsection{AI 底稿生成}
+
+普通照片中的背景、光影和纹理往往比拼豆图案复杂得多。当一张照片被缩小到几十个网格时，这些细节可能与主体混合，导致轮廓模糊或关键特征丢失。
+
+为减少这一问题，我们在转图之前增加了 AI 底稿生成环节。用户可以上传参考图片，并通过文字说明希望保留或修改的内容。例如，在制作宠物头像时，用户可以要求去除背景，只保留宠物的面部轮廓、毛色和眼睛等特征（图\ref{fig:gallery}）。
+ 
+\reportfig[.85]{three-cases.png}{三组参考照片、AI 底稿与拼豆图纸。各组的方板尺寸和用色规格分别设置。}{fig:gallery}
+
+在具体实现上，底稿生成分为需求分析和图像绘制两个步骤。
+
+\textbf{需求分析。} 系统首先根据用户输入的文字、参考图片和方板规格，确定需要保留的主体特征以及可以简化的内容。当用户的描述存在歧义时，系统会进一步询问用户。
+
+\textbf{图像绘制。} 绘图模型根据上述分析结果生成底稿。考虑到不同方板能够容纳的细节数量不同，系统会根据可用网格宽度调整绘图要求（表\ref{tab:width}）。
+
+\starttable{可用方板宽度与底稿的细节要求}{tab:width}
+\begin{tabularx}{\linewidth}{@{}l Y@{}}\toprule
+可用网格宽度 & 绘图要求\\\midrule
+不超过 32 格 & 优先保留主体轮廓和主要色块\\
+33～64 格 & 保留关键轮廓及连续的线条\\
+超过 64 格 & 允许增加表情、道具等局部细节\\\bottomrule
+\end{tabularx}\stoptable
+
+\subsection{底稿检查与重画}
+
+底稿也可能在简化时丢掉原图的重要特征。比如猫脸的颜色大致正确，一侧耳尖却被裁掉，这时再精确地转图也补不回耳朵。系统会在第一次绘制后检查底稿，并保留一次按建议重画、与原版比较的机会。
+
+检查先判断背景是否留空。如果底稿几乎没有透明区域，程序先提示用户核对背景。其余底稿交给分析模型，将画出的主体与用户要求、绘图计划以及可用的参考图对照，返回一条具体问题，或标记为未发现问题。
+
+图\ref{fig:judge}用预设的服务响应演示耳尖缺失时的处理过程。用户采用检查意见后，系统沿用原始参考图和规格，将意见补入绘图要求，再检查新底稿。对照页同时显示两版图纸，用户可以直接查看耳尖是否完整。若希望主动改变造型，也可以在当前底稿上写下修改要求，预览重新转图的结果。
+
+\reportfig[.98]{redraw-demo.png}{按检查意见重画的界面示例。左图的猫耳被截断，右图补全了耳尖。此处用预设的服务响应演示版本对照。}{fig:judge}
+
+\subsection{网格采样与 MARD 色号匹配}
+
+得到满意的底稿后，需要把它缩到规定的行列数，并给每格选一种买得到的豆色。一根深色轮廓线如果只占格子的一小部分，取全格的平均颜色可能得到一种灰暗的中间色，既不像线条，也不像它旁边的色块。默认转换器采用 PinDou 的平涂算法\cite{pindou}，将格内采样与整图选色分开处理（图\ref{fig:conversion}）。
+
+\begin{center}
+\begin{tikzpicture}[font=\small,stepbox/.style={draw=black!45,rounded corners=2pt,minimum width=2.85cm,minimum height=1.04cm,align=center,fill=teal!5},arr/.style={-{Stealth[length=1.6mm]},draw=black!65}]
+\node[stepbox] (a) at (0,0){主体定位\\等比留边};
+\node[stepbox] (b) at (3.55,0){网格采样\\记录前景颜色};
+\node[stepbox] (c) at (7.1,0){筛选候选豆色\\逐格选色};
+\node[stepbox] (d) at (10.65,0){检查局部细节\\输出色号网格};
+\draw[arr](a)--(b);\draw[arr](b)--(c);\draw[arr](c)--(d);
+\end{tikzpicture}
+\captionof{figure}{平涂底稿转换为实体豆色的处理顺序。}\label{fig:conversion}
+\end{center}
+
+程序根据透明区域找出主体边界，按比例把主体放入留有边距的方板。在每个格子内，它从 $7\times7$ 个位置取样，记录有多少样本属于背景，以及前景中出现了哪些颜色。这样，同一格里的轮廓和底色在选色前仍有各自的记录。
+
+整张图可能有成千上万种颜色，而一次制作只准备有限几种豆。程序一方面统计颜色的出现次数，并提高深色线条和少量鲜明颜色的权重。另一方面将各格代表色转换至 Lab 色彩空间，通过 $k$ 均值聚类找出整图的主要色块。两组候选颜色都要与 MARD 实体色卡比对。比对采用 CIEDE2000 色差\cite{sharma}，数值越小，两种颜色在该度量下越接近。经过筛选，候选豆色总数不超过用户给定的上限。
+
+有了全图可用的豆色，就可以逐格分配。背景占比足够高的格子留空。其余格子先检查是否有明显偏暗且占有一定面积的线条，符合条件时优先保留。没有这种线条时，格内样本按数量为最接近的候选豆色投票。这套规则能保留大色块的边界，仍有少数面积很小的特征会在投票中消失。
+
+\subsection{细节修正方法及其效果}\label{sec:refine-test}
+镜片上的白色反光就是一个容易消失的特征。它在原图中清楚可见，在一个格子里却可能只有少数样本，比不过周围的深色。为此，我们对平涂底稿增加了第二次局部采样，检查被大色块覆盖的小亮点、边环或笔画。
+
+修正沿用基础图纸中已经有豆的位置。对于暗色包围的亮区，程序根据它在底稿中的面积和周围配色决定是否留出亮格。对于与主体分离、主要由两种颜色构成的装饰，则要检查缩小后原本分开的笔画是否粘在一起。必要时，程序重分配这块装饰的底色和笔画色，使笔画仍能分辨。两种规则处理的范围不同，一个小亮点只需改动一格，整块装饰却可能有多处换色。
+
+局部复采样使用每格 $12\times12$ 的分辨率。程序仅在底稿较平坦时启用它，以免将照片纹理也当作笔画。程序比较平滑前后的像素颜色。大片色块在平滑后变化很小，符合这项特征的内部像素足够多时，才会进行第二次采样。
+
+我们用一幅戴墨镜的男孩与“李”字徽章的无格线插画比较修正效果。两次转换均使用 $48\times48$ 格、最多 16 色，唯一的区别是是否启用修正。图\ref{fig:refine}上排显示，基础版将两处镜片反光都配成深色 H16，修正版则分别留出一格白色 H2。
+
+\reportfig[.73]{refine-detail.png}{镜片反光和徽章笔画的局部对照。各列依次为底稿、基础转图和细节修正结果。}{fig:refine}
+
+徽章的变化范围比镜片大得多。图\ref{fig:paired}标出了两个版本逐格比较后的差异，橙色集中在徽章内部。由于程序先将符合条件的徽章区域统一为底色，再把两块浅色笔画填回去，原先近似的几种底色也随之归并。
+
+\reportfig[.82]{ablation.pdf}{基础版、修正版及逐格差异。橙色表示色号改变，白色表示空格。}{fig:paired}
+
+两版都用了 1,004 颗豆，其中 223 格换了色。分步记录显示，高光与边环处理改变 30 格，徽章的双色重排改变 193 格，局部色带规则未改色。仅 D4 改为 C12 就有 161 格。以各格前景平均色为参照，平均色差从 13.076 降到 11.981。因而，修正的收益可以从镜片上恢复的两个光点直接观察，而 223 格的变化还包括为保留徽章笔画所作的整片配色调整。
+
+\subsection{盲盒图案生成}
+
+前面的两种转图方式都以用户选好题材为前提。如果只是想挑一件小作品开始制作，图案盲盒可以直接提供已经配色的图纸。程序按所选类别和风格从本地图库取材，或按绘图规则生成图案，不需要调用外部图像模型。
+
+图\ref{fig:ui-box}记录了一次实际抽取。我们选了昆虫题材、经典描边和简单档，得到一只蓝蝴蝶。结果卡展示了图案、方板尺寸、所用色号及拼豆总数。这只蝴蝶在 48 格方板上用到 6 色、1,422 颗豆，选中后就可以带着这份配色进入审图页。
+
+\begin{center}
+\begin{minipage}{.96\linewidth}\centering
+\includegraphics[width=\linewidth]{ui-02-box-options.png}\par\vspace{3pt}
+\includegraphics[width=\linewidth]{ui-03-box-draw.png}
+\captionof{figure}{盲盒的设置与抽取结果。上图给出选取条件，下图是本次抽到的蝴蝶及进入编辑的入口。}\label{fig:ui-box}
+\end{minipage}
+\end{center}
+
+\section{图纸编辑与制作评估}
+
+\subsection{审图与换色预览}
+打开这张蓝蝴蝶图纸，审图页会同时显示参考图、逐格配色和材料用量（图\ref{fig:workspace}）。在画布上可以逐颗改色、擦除或对选区填色。若缺少的是翅膀主色，逐颗修改既难以找全，也不便判断两侧翅膀换过颜色后是否协调。此时可以一次选中整张图里使用该色号的位置。
+
+\reportfig[.85]{ui-04-box-review.png}{盲盒中的蓝蝴蝶进入审图页。左侧可与原图对照，中间为画布，右侧列出各色材料。}{fig:workspace}
+
+\Needspace{5\baselineskip}
+图\ref{fig:ui-batch}演示了将蓝色 C6 替换为紫色 D6 后的效果。画布暂时改变 654 个位置，深色翅脉和轮廓仍然保留。用户可以在确认前取消预览。只有选定了满意的配色，才需要将修改保存为图纸的新版本。
+
+\begin{center}
+\begin{minipage}{.92\linewidth}\centering\small
+\begin{tabular}{@{}cc@{}}
+原配色 & 换色预览\\
+\includegraphics[width=.44\linewidth]{ui-09-blue-canvas.png} & \includegraphics[width=.44\linewidth]{ui-10-violet-canvas.png}
+\end{tabular}\par\smallskip
+\includegraphics[width=.89\linewidth]{ui-11-batch.png}\par
+\includegraphics[width=.89\linewidth]{ui-12-confirm.png}
+\captionof{figure}{同一张蝴蝶图纸的换色前后对照。下方为操作时的色号选择和确认栏。}\label{fig:ui-batch}
+\end{minipage}
+\end{center}
+
+同一张图纸有两种阅读方式。整体查看时可以隐藏网格和文字，观察成片颜色搭配的效果。实际摆放时则需要放大网格，按行列坐标读取色号。定稿后，系统可导出标有坐标和色号的施工图，以及按色号统计的材料清单。
+
+\subsection{制作难度与图案连通性}\label{sec:difficulty}
+
+这只蝴蝶只有六种颜色，但翅脉附近要频繁换色，大片蓝色区域却可以连续摆放。只看颜色总数，很难区分这两种工作量。审图页同时显示“相邻色变化”，帮助玩家了解颜色在板上分布得有多零碎（图\ref{fig:ui-diff}）。
+
+\reportfig[.53]{ui-05-difficulty.png}{蝴蝶图纸的难度提示。实际用到 6 色，相邻换色率在界面上取整为 33\%。}{fig:ui-diff}
+
+计算时只比较上下或左右相邻且都有豆的位置，每对只计一次。用异色格对数除以全部有豆格对数，就得到相邻换色率 $r$。没有这样的格对时取零。蓝蝴蝶的换色率约为 33\%，即沿方板横向或纵向相邻的有豆位置中，约三分之一需要辨认不同颜色。
+
+换色率反映局部配色的复杂程度，豆数则表示实际要摆多少次。程序将这两项与使用色数 $C$、方板面积 $A$ 一起计分。设 $B$ 为实际豆数，$h(x)=\min(x,1)$，则
+
+\[
+ S=24h(C/24)+35h(r/0.65)+16h(B/2000)+10h(A/10000).
+\]
+
+四项分别最多贡献 24、35、16 和 10 分，满分为 85。系统以 25、45 和 68 分为界，将图纸分为入门、初级、进阶和高阶。给换色率较高的权重，是考虑到逐格辨色所需的操作。方板面积只作辅助指标，给同一图案增加空白边缘也可能使这一项略有上升。分数用于比较图纸，权重和等级阈值尚未用实测工时校准。
+
+图案能否连成一件作品，则要单独查看。程序按上下左右相邻关系查找彼此分离的部分，并提示留边不足的位置，供玩家在开工前检查。
+
+\subsection{材料用量与采购成本估算}\label{sec:cost}
+
+配色确定后，系统已知道每种颜色要摆多少颗。采购时还需考虑商家的销售单位。每个色号通常独立成包，即使全图只多用一种颜色、只用一颗，购物清单上也可能要多加一整包。
+
+设图上颜色 $c$ 用了 $n_c$ 颗，预留比例为 $w$。先将 $n_c(1+w)$ 向上取整，得到应备数量 $b_c$。若每包 $q$ 颗，则该色需要 $\lceil b_c/q\rceil$ 包。系统对每种实际用色分别计算后再相加，并用用户填写的单价估算总支出。只有逐色取整，才能反映少用色对单件作品预算的影响。
+
+\section{BeadStudio 系统实战与分析}\label{sec:experiments}
+
+我们用一张红发女孩的侧脸插画设计拼豆头像。制作要求是保留人物的眼神、额前碎发和侧马尾，省去身后的窗框和肩上的衣领。在能够辨认这些特征的前提下，我们希望少摆一些豆，并算出从零备料需要买哪些颜色。
+
+\subsection{从参考图到头像底稿}
+图\ref{fig:ui-new}给出了设计要求与上传的原图。原图中侧马尾紧挨衣领，人物轮廓与背景相接。直接缩小整张画面，也会把衣领的线条和窗框变成需要摆放的色块。
+
+\reportfig[.80]{ui-01-ai-design.png}{红发头像的设计输入。右侧为上传原图，此时尚未生成 AI 底稿。}{fig:ui-new}
+
+为了比较去除背景对制作量的影响，我们用同一张原图和已保存的 AI 底稿分别转图。两次均采用 $48\times48$ 格、最多 16 色。图\ref{fig:practice-inputs}将每种输入与它的转图结果放在一起。
+
+\begin{center}
+\begin{minipage}{.96\linewidth}\centering
+\begin{tabular}{@{}c@{\hspace{.008\linewidth}}c@{\hspace{.035\linewidth}}c@{\hspace{.008\linewidth}}c@{}}
+\multicolumn{2}{c}{直接使用原图} & \multicolumn{2}{c}{先用 AI 准备底稿}\\[4pt]
+\includegraphics[width=.215\linewidth]{portrait-source.png} &
+\includegraphics[width=.215\linewidth]{practice-direct-48.png} &
+\includegraphics[width=.215\linewidth]{practice-ai-artwork.png} &
+\includegraphics[width=.215\linewidth]{practice-ai-48.png}\\
+参考图 & 16 色，2,116 颗 & AI 底稿 & 14 色，1,274 颗
+\end{tabular}
+\captionof{figure}{相同方板上的两种处理结果。左边用整张插画转图，右边用去除衣领和窗框的 AI 底稿转图。}\label{fig:practice-inputs}
+\end{minipage}
+\end{center}
+
+AI 底稿保留了人物的视线、额发和侧马尾，头部外侧变为透明。对照两张图纸可以看到，用 AI 底稿转图后，衣服和背景原先占用的格子空了出来。相同板面上，实际用色从 16 种降到 14 种，用量从 2,116 颗降到 1,274 颗，少摆 842 颗。对这件只做头像的作品，去掉背景既符合原有设计要求，也省去了近四成摆放量。
+
+\subsection{方板尺寸对细节和用豆量的影响}
+
+\textbf{方板尺寸是否越大越好？}
+
+增大方板尺寸能够容纳更多图像细节，但同时也意味着需要摆放更多拼豆。对于本次头像制作，我们希望在能够辨认人物眼神和发型的前提下，尽量减少制作工作量。
+
+为此，我们固定 AI 底稿和用色上限，分别生成了边长为 29、48、58 和 100 格的四张图纸，结果如图\ref{fig:size} 所示。
+
+\reportfig[1]{portrait-four-boards.png}{红发头像从左到右分别用 29、48、58 和 100 格方板转换。下排是各版的眼部放大图。}{fig:size}
+
+\starttable{四种方板尺寸下红发头像的用色数与用豆量}{tab:size}
+\begin{tabular*}{.93\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}\toprule
+方板边长（格） & 29 & 48 & 58 & 100\\\midrule
+实际色数 & 11 & 14 & 15 & 15\\
+用豆数（颗） & 442 & 1,274 & 1,871 & 5,699\\\bottomrule
+\end{tabular*}\stoptable
+
+从眼部放大图可以看出，29 格图纸已经能够表现人物的整体轮廓，但眼线和虹膜仍然难以区分。当方板增大至 48 格时，眼部的主要结构已经能够清晰呈现。
+
+继续增大方板尺寸，图案中的发丝和局部轮廓会更加细致，但材料用量也随之增加。例如，从 48 格调整至 58 格，用豆量由 1,274 颗增加至 1,871 颗，增加约 46.9\%（表\ref{tab:size}）。
+
+综合图案细节和制作工作量，我们最终选择了 48 格方板。
+
+\subsection{图纸编辑与导出结果的一致性}\label{sec:cell-edit}
+
+选定尺寸后，我们检查画布上的改动能否准确保留到施工图和材料表中。选取一个位置作已知修改，就能预先确定结果。图\ref{fig:practice-edit}中，第 19 行、第 24 列原为红棕色 M14，将它改为浅肤色 G18 后，M14 应少一颗，G18 应多一颗，其余色号不应受到影响。
+
+\begin{figure}[!htb]\centering
+\begin{minipage}{\linewidth}\centering
+\begin{minipage}[c]{.45\linewidth}\centering
+\includegraphics[width=.72\linewidth]{practice-edit.png}
+\end{minipage}\hfill
+\begin{minipage}[c]{.50\linewidth}\centering
+\includegraphics[width=\linewidth]{practice-cell.png}\par\smallskip
+\small 第 19 行、第 24 列\quad M14 换成 G18
+\end{minipage}
+\caption{左侧是选用 G18 画笔的编辑画面。右侧是定稿导出的施工图局部，蓝框中的一格换成了 G18，周围的格子仍按各自的色号摆豆。}\label{fig:practice-edit}
+\end{minipage}
+\end{figure}
+
+将修改另存为新版本后，我们重新打开图纸。原版仍可读取，新版只有选定位置发生变化。对照导出像素图中每一格的中心像素，全部 2,304 个位置都与新版一致，其中有豆处为相应豆色，空格保持透明。
+
+材料清单也可以独立核对。按保存的网格重新计数，M14 由 499 颗减至 498 颗，G18 由 195 颗增至 196 颗，其余颜色不变，总量仍为 1,274 颗。导出的 CSV 与这个结果逐色相符，可以据此计算采购数量。
+
+\FloatBarrier
+\subsection{两种包装规格的采购成本比较}
+
+对这张定稿而言，包装越大是否越省钱，主要取决于各色用量是否接近整包。图\ref{fig:usage}显示，红发主色 M14 需要 498 颗，而 F17 只用一颗。两者在图上相差近五百倍，购买时却都至少需要一包。
+
+\reportfig[.88]{color-usage.pdf}{48 格定稿中各色实际需要摆放的颗数，尚未计入备用豆。}{fig:usage}
+
+假设没有库存，只制作这一个头像，每色多备 10\%。我们输入两组模拟报价，一组为每包 100 颗、2 元，另一组为每包 1,000 颗、12 元。对用量最大的 M14，预留后要备 548 颗。买六包百颗装或一包千颗装，费用恰好都是 12 元。对 F17，预留后只需两颗，两种规格均须买一包，费用却分别为 2 元和 12 元。图\ref{fig:practice-quote}给出了整张图按两种报价计算的结果。
+
+\reportfig[.78]{quote-pair.png}{同一份定稿在两种包装报价下的系统估算。左侧按百颗装计算，右侧按千颗装计算。}{fig:practice-quote}
+
+千颗装的单颗价格低，但这张图有九种颜色各自用不到 30 颗。全按千颗装购买，需要 14 包、共 168 元。按百颗装购买则需要 25 包、共 50 元。对于这一次制作，选择百颗装可以少支出 118 元。表\ref{tab:order}是按这组模拟报价得到的分色采购清单。
+
+\starttable{红发头像的分色采购清单（每包 100 颗，2 元）}{tab:order}
+\begin{tabularx}{\linewidth}{@{}Yrr@{}}\toprule
+色号 & 每色购买 & 小计\\\midrule
+M14 & 6 包 & 12 元\\
+F1、G18 & 3 包 & 12 元\\
+F11、F19 & 2 包 & 8 元\\
+G8、G12、G2、H16、G3、F6、G20、E14、F17 & 1 包 & 18 元\\\bottomrule
+\end{tabularx}\stoptable
+
+\section{结论}
+
+从玩家的提问来看，设计图案和准备材料常常是同一件作品的两个阶段。图案还没有确定时，玩家关心怎样保留自己喜欢的特征。等到选好图纸，又需要知道每个色号用多少、缺了某种豆能怎样替换。BeadStudio 将可重画的底稿和可逐格修改的图纸分别保存，使这两个阶段能够围绕同一件作品进行。
+
+项目中最重要的设计选择，是让图像模型负责取舍画面内容，由程序负责方格与豆色。GPT Image 直出图的试验说明，即使图案清楚可辨，靠观察图片仍难以确认其尺寸和图例是否正确。在最终图纸的导出验证中，全部 2,304 个网格均与系统保存的图纸一致，各色拼豆的统计数量也与导出的材料清单相符。有了逐格记录，玩家便可以对照底稿判断细节是否保留，也可以用实际颗数比较不同方案。头像案例中，48 格已能分辨眼线和虹膜。按色备料时，九种少用色又使小包装在本次模拟报价下更合适。这两个选择分别来自图上的细节和清单上的用量。
+
+本次验证覆盖数字图纸及采购估算。屏幕上的色块与实物豆色可能有偏差，图中相连的细线在熨烫后也未必足够牢固。实物配色、熨烫效果和摆放时间仍需通过实际制作测量，才能进一步检验预览与难度提示。
+
+\Needspace{7\baselineskip}
+\begin{thebibliography}{9}\small\linespread{1.05}\selectfont\raggedright\setlength{\parskip}{0pt}\setlength{\itemsep}{.2em}
+
+
+
+\bibitem{craftpatterns}
+CraftPatterns. \textit{Perler Bead Pattern Maker}.
+\url{https://craftpatterns.app/fuse-beads/pattern-generator/}
+\bibitem{beadmaker}
+BeadPattern. \textit{Perler Bead Designer}.
+\url{https://beadpattern.net/maker}
+\bibitem{crawler}
+NanmiCoder. MediaCrawler 源代码，版本 \texttt{4d629b5}.
+\url{https://github.com/NanmiCoder/MediaCrawler}
+\bibitem{pindou}
+better12138. PinDou 项目源代码.
+\url{https://github.com/better12138/PinDou}
+\bibitem{sharma}
+Sharma G, Wu W, Dalal E N. The CIEDE2000 color-difference formula: implementation notes, supplementary test data, and mathematical observations. \textit{Color Research \& Application}, 2005, 30(1): 21--30.
+\url{https://doi.org/10.1002/col.20070}
+\end{thebibliography}
+\end{document}
