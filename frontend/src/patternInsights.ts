@@ -38,3 +38,39 @@ export function assessDifficulty(matrix: Matrix): Difficulty {
   const level = levelValue < 25 ? '入门' : levelValue < 45 ? '初级' : levelValue < 68 ? '进阶' : '高阶';
   return {level, colorCount: colors.size, transitionRate};
 }
+
+
+// Use four-neighbor connectivity and the same edge rule as the API.
+export function inspectPattern(matrix: Matrix, marginCells = 0) {
+  const height = matrix.length;
+  const width = matrix[0]?.length ?? 0;
+  const margin = Math.max(1, marginCells);
+  const remaining = new Set<number>();
+  let insufficientMargin = false;
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!matrix[y][x]) continue;
+      remaining.add(y * width + x);
+      if (x < margin || y < margin || width - 1 - x < margin || height - 1 - y < margin) {
+        insufficientMargin = true;
+      }
+    }
+  }
+
+  const start = remaining.values().next().value;
+  const pending: number[] = [];
+  if (start !== undefined) {
+    remaining.delete(start);
+    pending.push(start);
+  }
+  while (pending.length) {
+    const cell = pending.pop()!;
+    const x = cell % width;
+    if (x > 0 && remaining.delete(cell - 1)) pending.push(cell - 1);
+    if (x < width - 1 && remaining.delete(cell + 1)) pending.push(cell + 1);
+    if (remaining.delete(cell - width)) pending.push(cell - width);
+    if (remaining.delete(cell + width)) pending.push(cell + width);
+  }
+  return {multipleComponents: remaining.size > 0, insufficientMargin};
+}

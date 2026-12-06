@@ -113,7 +113,7 @@ def save(ident:str,body:Save):
     if cap is not None and len({code for row in m for code in row if code is not None}) > cap:
         raise HTTPException(422, f'图纸超过本次设定的 {cap} 色上限')
     payload={'source':v['source'],'matrix':m}
-    for field in ('run_id', 'board', 'palette'):
+    for field in ('run_id', 'board', 'palette', 'artwork_check', 'redraw_of'):
         if field in v:
             payload[field] = v[field]
     if 'strategy' in v: payload['strategy']=v['strategy']

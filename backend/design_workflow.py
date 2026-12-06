@@ -42,7 +42,7 @@ class Palette(BaseModel):
 
 
 class RunSpec(BaseModel):
-    mode: Literal['design_then_convert', 'convert_only', 'edit_then_convert'] = 'design_then_convert'
+    mode: Literal['design_then_convert', 'convert_only', 'edit_then_convert', 'redraw_then_convert'] = 'design_then_convert'
     board: Board
     palette: Palette = Field(default_factory=Palette)
     artwork_id: str | None = None
@@ -131,37 +131,71 @@ def design_routes(db, get, put, data_directory):
     def image_bytes(ident):
         return (data_directory() / get(ident)['file']).read_bytes()
 
-    def reference_png(raw):
-        image = normalized_image(raw)
+    def model_png(image: Image.Image) -> bytes:
+        image = image.copy()
         image.thumbnail((1536, 1536), Image.Resampling.LANCZOS)
         output = io.BytesIO()
         image.save(output, format='PNG')
         return output.getvalue()
+
+    def store_artwork(raw: bytes, project: str, image_id: str | None) -> tuple[Image.Image, str]:
+        draft = normalized_image(raw)
+        if draft.getchannel('A').getextrema()[0] == 255:
+            raise ModelError('opaque_artwork', '模型底稿缺少透明留空。可调整要求后重新提交。', True)
+        artwork_id = write_image(draft, project, image_id, role='artwork')['id']
+        return draft, artwork_id
 
     def execute(ident):
         project, spec, state = read_run(ident)
         try:
             size = spec.board.cols
             colors = spec.palette.max_colors
-            if spec.mode == 'design_then_convert':
+            artwork_check = None
+            is_redraw = spec.mode == 'redraw_then_convert'
+            if spec.mode == 'design_then_convert' or is_redraw:
                 with closing(connection()) as conn:
                     image_id, intent = conn.execute(
                         'SELECT image_id,intent FROM design_projects WHERE id=?', (project,),
                     ).fetchone()
-                update(state, status='running', stage='analysis')
+                if is_redraw:
+                    _, _, original = read_run(get(spec.parent_pattern_id)['run_id'])
+                else:
+                    original = state
+                    update(state, status='running', stage='analysis')
                 with design_model.model_provider() as provider:
-                    reference = reference_png(image_bytes(image_id)) if image_id else None
+                    reference = model_png(normalized_image(image_bytes(image_id))) if image_id else None
                     details = detail_guidance(size, spec.board.margin_cells)
-                    for clarification in state.get('clarifications', []):
+                    for clarification in original.get('clarifications', []):
                         intent += '\n澄清问题：' + clarification['question'] + '\n用户回答：' + clarification['answer']
-                    plan: ArtworkPlan = provider.analyze(reference, intent, size, details, colors)
-                    if plan.question is not None:
-                        update(state, status='needs_input', question=plan.question, question_id=uuid.uuid4().hex)
-                        return
+                    if is_redraw:
+                        plan = ArtworkPlan.model_validate(original['plan'])
+                    else:
+                        plan = provider.analyze(reference, intent, size, details, colors)
+                        if plan.question is not None:
+                            update(state, status='needs_input', question=plan.question, question_id=uuid.uuid4().hex)
+                            return
                     prompt = artwork_prompt(plan, details, colors, intent)
-                    update(state, stage='artwork', plan=plan.model_dump(), artwork_prompt=prompt,
+                    if is_redraw:
+                        prompt += ('\n\n## 本次重画需要修正\n'
+                                   f'底稿检查看到的问题：{spec.edit_request}\n'
+                                   '优先修正这处问题，并遵守上述用户要求、构图和保留项。')
+                    update(state, status='running', stage='artwork', plan=plan.model_dump(), artwork_prompt=prompt,
                            analysis_model=provider.analysis_model, image_model=provider.image_model)
-                    draft = normalized_image(provider.draw(reference, prompt))
+                    draft, artwork_id = store_artwork(provider.draw(reference, prompt), project, image_id)
+                    update(state, stage='artwork_check', artwork_id=artwork_id,
+                           artwork_url='/api/images/' + artwork_id)
+                    # Tiny transparent specks are common in otherwise filled backgrounds.
+                    transparent = sum(draft.getchannel('A').histogram()[:128])
+                    if transparent * 100 < draft.width * draft.height:
+                        issue = '底稿几乎没有透明留空，请核对是否需要保留背景。'
+                        artwork_check = {'status': 'checked', 'issue': issue}
+                    else:
+                        try:
+                            issue = provider.judge(reference, model_png(draft), plan, intent, size)
+                            artwork_check = {'status': 'checked', 'issue': issue}
+                        except ModelError as exc:
+                            LOG.info('Artwork check unavailable for design run %s: %s', ident, exc.code)
+                            artwork_check = {'status': 'unavailable'}
             elif spec.mode == 'edit_then_convert':
                 image_id = spec.artwork_id
                 update(state, status='running', stage='artwork')
@@ -169,19 +203,17 @@ def design_routes(db, get, put, data_directory):
                     prompt = artwork_edit_prompt(spec.edit_request, size, spec.board.margin_cells, colors)
                     update(state, artwork_prompt=prompt, image_model=provider.image_model,
                            parent_pattern_id=spec.parent_pattern_id)
-                    draft = normalized_image(provider.draw(reference_png(image_bytes(image_id)), prompt))
+                    reference = model_png(normalized_image(image_bytes(image_id)))
+                    draft, artwork_id = store_artwork(provider.draw(reference, prompt), project, image_id)
             else:
-                draft = normalized_image(image_bytes(spec.artwork_id))
+                artwork_id = spec.artwork_id
+                draft = normalized_image(image_bytes(artwork_id))
 
-            artwork_id = spec.artwork_id
-            if spec.mode != 'convert_only':
-                if draft.getchannel('A').getextrema()[0] == 255:
-                    raise ModelError('opaque_artwork', '模型底稿缺少透明留空。可调整要求后重新提交。', True)
-                artwork_id = write_image(draft, project, image_id, role='artwork')['id']
-
+            if artwork_check is not None:
+                state['artwork_check'] = artwork_check
             update(state, status='running', stage='conversion', artwork_id=artwork_id,
                    artwork_url='/api/images/' + artwork_id)
-            strategy = spec.legacy_strategy or Strategy(algorithm='pindou_refine', size=size, colors=colors)
+            strategy = spec.legacy_strategy or Strategy(size=size, colors=colors)
             frame = draft if spec.legacy_strategy else frame_artwork(draft, spec.board)
             matrix, _, _, metrics = generate(frame, strategy)
             stats, issues = inspect_grid(matrix, spec.board)
@@ -191,7 +223,11 @@ def design_routes(db, get, put, data_directory):
             }
             if not spec.legacy_strategy:
                 payload['board'] = spec.board.model_dump()
-            if spec.parent_pattern_id:
+            if artwork_check is not None:
+                payload['artwork_check'] = artwork_check
+            if is_redraw:
+                payload['redraw_of'] = spec.parent_pattern_id
+            elif spec.parent_pattern_id:
                 payload['pending_artwork_edit'] = True
             pattern = put(project, 'pattern', spec.parent_pattern_id or artwork_id, payload)
             version = pattern['id']
@@ -248,9 +284,10 @@ def design_routes(db, get, put, data_directory):
             conn.execute('INSERT INTO design_projects VALUES(?,?,?)', (ident, image_id, intent))
         return {'id': ident, 'image_id': image_id, 'intent': intent}
 
-    def enqueue(project: str, body: RunSpec, idempotency_key: str | None):
+    def enqueue(project: str, body: RunSpec, idempotency_key: str | None, *, retry_failed: bool = False):
         ident = uuid.uuid4().hex
-        stages = {'design_then_convert': 'analysis', 'edit_then_convert': 'artwork', 'convert_only': 'conversion'}
+        stages = {'design_then_convert': 'analysis', 'edit_then_convert': 'artwork',
+                  'redraw_then_convert': 'artwork', 'convert_only': 'conversion'}
         state = {'id': ident, 'project_id': project, 'status': 'queued', 'stage': stages[body.mode]}
         spec = body.model_dump_json()
         with closing(connection()) as conn, conn:
@@ -263,19 +300,38 @@ def design_routes(db, get, put, data_directory):
                                               (project, idempotency_key)).fetchone()
                 if saved != spec:
                     raise HTTPException(409, '重复使用的请求标识对应不同规格')
-                return json.loads(payload)
+                previous = json.loads(payload)
+                if not retry_failed or previous['status'] != 'failed':
+                    return previous
+                conn.execute('UPDATE design_runs SET idem=NULL WHERE id=?', (previous['id'],))
+                conn.execute('INSERT INTO design_runs VALUES(?,?,?,?,?)',
+                             (ident, project, spec, idempotency_key, json.dumps(state)))
         pool.submit(execute, ident)
         return state
 
     @router.post('/projects/{project}/runs', status_code=202)
     def create_run(project: str, body: RunSpec, idempotency_key: str | None = Header(None, max_length=128)):
-        if body.mode == 'edit_then_convert' or body.parent_pattern_id or body.edit_request or body.legacy_strategy:
+        if body.mode not in ('design_then_convert', 'convert_only') or body.parent_pattern_id or body.edit_request or body.legacy_strategy:
             raise HTTPException(422, '请从已有图纸提交 AI 修改。')
         if body.mode == 'convert_only':
             source = get(body.artwork_id) if body.artwork_id else None
             if source is None or source['project'] != project or source['kind'] != 'image':
                 raise HTTPException(422, '请选择此项目的一张底稿')
         return enqueue(project, body, idempotency_key)
+
+    @router.post('/patterns/{ident}/redraw', status_code=202)
+    def redraw(ident: str):
+        pattern = get(ident)
+        issue = pattern.get('artwork_check', {}).get('issue')
+        if pattern['kind'] != 'pattern' or not issue or not pattern.get('run_id') or pattern.get('redraw_of'):
+            raise HTTPException(422, '请选择一张有底稿检查建议的原版图纸。')
+        project, original_spec, _ = read_run(pattern['run_id'])
+        if project != pattern['project'] or original_spec.mode != 'design_then_convert':
+            raise HTTPException(422, '这张图纸没有可用于重画的原始设计。')
+        return enqueue(project, RunSpec(
+            mode='redraw_then_convert', board=original_spec.board, palette=original_spec.palette,
+            parent_pattern_id=ident, edit_request=issue,
+        ), 'redraw:' + ident, retry_failed=True)
 
     @router.post('/patterns/{ident}/artwork-edits', status_code=202)
     def edit_artwork(ident: str, body: ArtworkEdit, idempotency_key: str | None = Header(None, max_length=128)):

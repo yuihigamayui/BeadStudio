@@ -1,4 +1,5 @@
 import io
+import sys
 import numpy as np
 import pytest
 from PIL import Image
@@ -15,7 +16,7 @@ def test_full_flow(tmp_path,monkeypatch):
  assert e['parent']==v['id'] and e['width']==40
  p=c.post('/api/images/'+e['id']+'/convert',json={'size':32,'colors':8}).json()
  a=np.array(p['matrix']);assert a.shape==(32,32) and len(np.unique(a))<=8
- assert p['strategy']['algorithm']=='V3'
+ assert p['strategy']['algorithm']=='pindou_refine'
  p['matrix'][0][0]=None;p['matrix'][0][1]='A2'
  s=c.post('/api/patterns/'+p['id']+'/save',json={'matrix':p['matrix']}).json()
  assert s['source']==e['id'] and s['parent']==p['id']
@@ -31,6 +32,9 @@ def test_full_flow(tmp_path,monkeypatch):
  assert c.post('/api/patterns/'+s['id']+'/save',json={'matrix':[['BAD']]}).status_code==422
  assert c.post('/api/images/'+v['id']+'/edit',json={'crop':[-1,0,3,4]}).status_code==422
  assert c.get('/api/images/'+v['id']).status_code==200
+ if sys.platform != 'win32':
+  legacy = c.post('/api/images/'+e['id']+'/convert', json={'algorithm':'V3','size':32,'colors':8})
+  assert legacy.status_code == 422 and '仅支持 Windows' in legacy.json()['detail']
  assert len(c.get('/api/projects').json())==4
 
 def test_invalid(tmp_path,monkeypatch):

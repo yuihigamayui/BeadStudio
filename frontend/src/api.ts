@@ -18,6 +18,10 @@ export type Version = {
   title?: string;
   pending_artwork_edit?: boolean;
   sample?: boolean;
+  board?: {margin_cells?: number};
+  artwork_check?: {status: 'checked'; issue: string | null} | {status: 'unavailable'};
+  run_id?: string;
+  redraw_of?: string;
 };
 
 export type BlindBoxCategory = {key: string; label: string; gallery: number};

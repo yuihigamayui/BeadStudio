@@ -9,7 +9,7 @@ export function GenerationControls({ value, onChange }: { value: Strategy; onCha
         <option value="pindou_refine">平涂底稿（细节优化）</option>
         <option value="pindou">平涂底稿（PinDou）</option>
         <option value="flat">平涂底稿（旧版）</option>
-        <option value="V3">照片转换（PIA）</option>
+        <option value="V3">照片转换（PIA，仅 Windows）</option>
       </select>
     </label>
     <label>构图

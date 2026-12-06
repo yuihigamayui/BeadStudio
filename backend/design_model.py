@@ -13,6 +13,7 @@ from pydantic import BaseModel, model_validator
 PROMPTS = Path(__file__).with_name('prompts')
 ANALYSIS = (PROMPTS / 'reference_analysis_prompt.md').read_text(encoding='utf-8')
 SCHEMA = json.loads((PROMPTS / 'reference_analysis.schema.json').read_text(encoding='utf-8'))
+JUDGE = (PROMPTS / 'reference_judge_prompt.md').read_text(encoding='utf-8')
 ARTWORK_STYLE = (PROMPTS / 'artwork_style.md').read_text(encoding='utf-8').rstrip()
 ARTWORK = (PROMPTS / 'reference_generation_prompt.md').read_text(encoding='utf-8').replace('{{artwork_style}}', ARTWORK_STYLE)
 ARTWORK_EDIT = (PROMPTS / 'reference_edit_prompt.md').read_text(encoding='utf-8').replace('{{artwork_style}}', ARTWORK_STYLE)
@@ -35,6 +36,17 @@ class ArtworkPlan(BaseModel):
         elif not self.subject.strip() or not self.composition.strip():
             raise ValueError('设计计划缺少主体或构图')
         return self
+
+
+class ArtworkJudgment(BaseModel):
+    model_config = {'extra': 'forbid'}
+
+    issue: str | None
+
+
+def image_input(image: bytes) -> dict[str, str]:
+    data = base64.b64encode(image).decode('ascii')
+    return {'type': 'input_image', 'image_url': 'data:image/png;base64,' + data}
 
 
 def detail_guidance(size: int, margin: int) -> str:
@@ -183,16 +195,13 @@ class OpenAIArtwork:
         except ValueError as exc:
             raise ModelError('provider_response', '模型接口返回了无法解析的响应。') from exc
 
-    def analyze(self, image: bytes | None, intent: str, size: int, details: str, colors: int | None) -> ArtworkPlan:
-        settings = {'目标宽': size, '目标高': size, '细节要求': details, '颜色上限': colors, '用户要求': intent}
-        content = [{'type': 'input_text', 'text': json.dumps(settings, ensure_ascii=False)}]
-        if image is not None:
-            data = base64.b64encode(image).decode('ascii')
-            content.append({'type': 'input_image', 'image_url': 'data:image/png;base64,' + data})
-        response_format = {'type': 'json_schema', 'name': 'artwork_plan', 'schema': SCHEMA}
+    def _response_parts(
+        self, instructions: str, content: list[dict], name: str, schema: dict, *, timeout: float = 300,
+    ) -> list[dict]:
+        response_format = {'type': 'json_schema', 'name': name, 'schema': schema}
         payload = {
             'model': self.analysis_model,
-            'instructions': ANALYSIS,
+            'instructions': instructions,
             'input': [{'role': 'user', 'content': content}],
             'text': {'format': response_format},
         }
@@ -204,9 +213,19 @@ class OpenAIArtwork:
             payload['store'] = False
         if self.analysis_client is None:
             raise ModelError('missing_analysis_provider', '此任务未配置视觉分析接口。')
-        result = self.post(self.analysis_client, 'responses', json=payload)
-        parts = [part for item in result.get('output', []) if item.get('type') == 'message'
-                 for part in item.get('content', [])]
+        result = self.post(self.analysis_client, 'responses', json=payload, timeout=timeout)
+        try:
+            return [part for item in result.get('output', []) if item.get('type') == 'message'
+                    for part in item.get('content', []) if isinstance(part, dict)]
+        except (AttributeError, TypeError) as exc:
+            raise ModelError('provider_response', '视觉模型返回的响应格式不正确。') from exc
+
+    def analyze(self, image: bytes | None, intent: str, size: int, details: str, colors: int | None) -> ArtworkPlan:
+        settings = {'目标宽': size, '目标高': size, '细节要求': details, '颜色上限': colors, '用户要求': intent}
+        content = [{'type': 'input_text', 'text': json.dumps(settings, ensure_ascii=False)}]
+        if image is not None:
+            content.append(image_input(image))
+        parts = self._response_parts(ANALYSIS, content, 'artwork_plan', SCHEMA)
         if any(part.get('type') == 'refusal' for part in parts):
             raise ModelError('analysis_refused', '模型没有生成设计计划，请调整图片或描述。')
         try:
@@ -214,6 +233,20 @@ class OpenAIArtwork:
             return ArtworkPlan.model_validate_json(answer)
         except (KeyError, StopIteration, ValueError) as exc:
             raise ModelError('invalid_plan', '视觉模型没有返回完整的设计计划。', True) from exc
+
+    def judge(self, reference: bytes | None, draft: bytes, plan: ArtworkPlan, intent: str, size: int) -> str | None:
+        context = {'用户要求': intent, '目标宽': size, '目标高': size, '处理计划': plan.model_dump(exclude={'question'})}
+        content = [{'type': 'input_text', 'text': json.dumps(context, ensure_ascii=False)}]
+        if reference is not None:
+            content.append(image_input(reference))
+        content.append(image_input(draft))
+        parts = self._response_parts(JUDGE, content, 'artwork_judgment', ArtworkJudgment.model_json_schema(), timeout=30)
+        try:
+            answer = next(part['text'] for part in parts if part.get('type') == 'output_text')
+            issue = ArtworkJudgment.model_validate_json(answer).issue
+        except (KeyError, StopIteration, ValueError) as exc:
+            raise ModelError('invalid_artwork_judgment', '视觉模型没有返回底稿检查结果。') from exc
+        return (issue or '').strip() or None
 
     def draw(self, image: bytes | None, prompt: str) -> bytes:
         options = {'model': self.image_model, 'prompt': prompt, 'size': '1024x1024',

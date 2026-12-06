@@ -85,6 +85,10 @@ with httpx.Client(base_url=base_url, timeout=15, trust_env=False) as client:
 
 要走 AI 设计，创建项目时可以在表单中传入 `intent`，提交任务时改用 `mode: "design_then_convert"`，省略 `artwork_id`。模型需要澄清时，任务会返回 `needs_input`，用 `POST /api/v1/runs/{id}/answers` 提交 `question_id` 和 `answer` 后继续轮询。AI 任务可以适当延长示例的等待时间。
 
+AI 设计完成生图后会进入 `artwork_check` 阶段，复用视觉接口检查底稿。任务与图纸版本的 `artwork_check` 字段会提供检查结果。发现明显问题时返回一条提示，图纸仍可查看和编辑。
+
+有检查建议的原版图纸可用 `POST /api/v1/patterns/{id}/redraw` 按建议重画一次。任务沿用原始参考图、处理计划和规格，生成后再检查一次。新图纸版本的 `redraw_of` 指向原版，两个版本都可以从审图打开。
+
 已有 AI 底稿的图纸可通过 `POST /api/v1/patterns/{id}/artwork-edits` 提交 `{"request":"把刘海高光合成两块"}`。任务完成后可以查看新图纸，并通过 `POST /api/v1/patterns/{新图纸ID}/accept-artwork-edit` 采用修改版。完整接口在本机的 `http://127.0.0.1:8000/docs`。
 
 ## 3. 上游 API 参考

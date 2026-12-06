@@ -41,7 +41,7 @@ npm run build --prefix frontend
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-Mac 使用默认的 PinDou 转换。旧版 PIA 照片转换依赖 Windows DLL。
+默认使用 PinDou 细节优化转换，支持 macOS 和 Windows。旧版 PIA 照片转换仅支持 Windows。
 
 「AI 设计」默认用 DeepSeek V4.1 Flash 看图、GPT Image 2.6 Sunburst 生图。按 [API 接入教程](docs/api.md) 配置两把密钥即可。
 

@@ -1,4 +1,5 @@
-"""Production V3: author-source PIA port -> independent CIEDE2000 card map."""
+"""Convert source images to a grid of MARD bead codes."""
+import sys
 import time
 from typing import Literal, get_args
 import cv2
@@ -16,7 +17,7 @@ MARD_ALGORITHMS = get_args(Algorithm)
 
 
 class Strategy(BaseModel):
-    algorithm: Algorithm = 'V3'
+    algorithm: Algorithm = 'pindou_refine'
     size: int = Field(48, ge=10, le=100)
     colors: int | None = Field(12, ge=2, le=32)
     fit: Literal['crop', 'pad'] = 'pad'
@@ -60,6 +61,8 @@ def generate(image, strategy):
             frame, strategy.size, strategy.colors, refine=strategy.algorithm == 'pindou_refine'
         )
 
+    if sys.platform != 'win32':
+        raise ValueError('旧版 PIA 转换仅支持 Windows，请选择 PinDou 转换。')
     start = time.perf_counter()
     source = geometry(image, strategy)
     state = PIA(source, size=strategy.size, k=strategy.colors, profile='author').run()

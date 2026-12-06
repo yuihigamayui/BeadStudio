@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {api} from './api';
 import type {Color, Review, Run, Version} from './api';
 import {BeadCanvas} from './BeadCanvas';
@@ -6,14 +6,18 @@ import {BlindBox} from './BlindBox';
 import {DesignFlow} from './DesignFlow';
 import {SourceSettings, sourceChoices} from './SourceSettings';
 import type {Matrix} from './selection';
-import {assessDifficulty} from './patternInsights';
+import {assessDifficulty, inspectPattern} from './patternInsights';
 
 type ArtworkRevision = {
+  kind: 'edit' | 'redraw';
   before: Version;
   after: Version;
-  beforeReview?: Review;
-  afterReview: Review;
 };
+
+function artworkCheckMessage(check: Version['artwork_check']) {
+  if (check?.status === 'checked') return check.issue || '未发现明显问题。';
+  return '底稿检查暂不可用，请核对主体和背景。';
+}
 
 export function App() {
   const [page, setPage] = useState<'design' | 'blindbox' | 'review'>('design');
@@ -22,7 +26,6 @@ export function App() {
   const [pattern, setPattern] = useState<Version>();
   const [versions, setVersions] = useState<Version[]>([]);
   const [matrix, setMatrix] = useState<Matrix>([]);
-  const [review, setReview] = useState<Review>();
   const [sourceChoice, setSourceChoice] = useState<string>();
   const [mobileView, setMobileView] = useState<'pattern' | 'source'>('pattern');
   const [busy, setBusy] = useState(false);
@@ -97,7 +100,6 @@ export function App() {
 
   async function openReview(result: Review) {
     await loadPattern(await api<Version>('/versions/' + result.pattern_version_id));
-    setReview(result);
     setPage('review');
     void refresh().catch(error => setStatus(error.message));
     window.scrollTo(0, 0);
@@ -121,32 +123,55 @@ export function App() {
     await openReview({pattern_version_id: patternId, issues: []});
   }
 
+  async function waitForArtwork(path: string, body: object, drawing: string) {
+    let state = await api<Run>(path, body);
+    while (state.status === 'queued' || state.status === 'running') {
+      const stageLabels: Record<string, string> = {
+        artwork_check: '正在检查重画底稿…',
+        conversion: '正在重新转换图纸…',
+      };
+      setEditProgress(stageLabels[state.stage] || drawing);
+      await new Promise(resolve => window.setTimeout(resolve, 1200));
+      state = await api<Run>('/v1/runs/' + state.id);
+    }
+    if (state.status !== 'ready' || !state.pattern_version_id) {
+      throw new Error(state.error?.message || '这次处理没有生成图纸。');
+    }
+    return api<Version>('/versions/' + state.pattern_version_id);
+  }
+
   async function editArtwork() {
     const request = editRequest.trim();
     if (!pattern || !request || editProgress || revision || !guard()) return;
     setEditError('');
     setEditProgress('正在提交修改…');
     try {
-      let state = await api<Run>('/v1/patterns/' + pattern.id + '/artwork-edits', {request});
-      while (state.status === 'queued' || state.status === 'running') {
-        setEditProgress(state.stage === 'conversion' ? '正在重新转换图纸…' : 'AI 正在修改底稿…');
-        await new Promise(resolve => window.setTimeout(resolve, 1200));
-        state = await api<Run>('/v1/runs/' + state.id);
-      }
-      if (state.status !== 'ready' || !state.pattern_version_id) {
-        throw new Error(state.error?.message || '这次修改没有生成图纸。');
-      }
-      const version = await api<Version>('/versions/' + state.pattern_version_id);
-      const comparison = {
-        before: pattern, after: version, beforeReview: review,
-        afterReview: {pattern_version_id: version.id, issues: state.issues || []},
-      };
+      const path = '/v1/patterns/' + pattern.id + '/artwork-edits';
+      const version = await waitForArtwork(path, {request}, 'AI 正在修改底稿…');
       await loadPattern(version);
       setSourceChoice(version.source);
-      setReview(comparison.afterReview);
-      setRevision(comparison);
+      setRevision({kind: 'edit', before: pattern, after: version});
       setEditOpen(false);
       window.scrollTo(0, 0);
+    } catch (error) {
+      setEditError((error as Error).message);
+    } finally {
+      setEditProgress('');
+    }
+  }
+
+  async function redrawArtwork() {
+    if (!pattern || dirty || busy || editProgress || revision) return;
+    setEditError('');
+    setEditProgress('正在提交重画…');
+    try {
+      const next = await waitForArtwork('/v1/patterns/' + pattern.id + '/redraw', {}, 'GPT Image 正在按建议重画…');
+      await loadPattern(next);
+      setSourceChoice(next.source);
+      setRevision({kind: 'redraw', before: pattern, after: next});
+      setEditOpen(false);
+      window.scrollTo(0, 0);
+      await refresh();
     } catch (error) {
       setEditError((error as Error).message);
     } finally {
@@ -159,7 +184,6 @@ export function App() {
     const version = after ? revision.after : revision.before;
     await loadPattern(version);
     setSourceChoice(version.source);
-    setReview(after ? revision.afterReview : revision.beforeReview);
   }
 
   async function finishRevision(accept: boolean) {
@@ -168,7 +192,6 @@ export function App() {
       const saved = await api<Version>('/v1/patterns/' + revision.after.id + '/accept-artwork-edit', {});
       await loadPattern(saved);
       setSourceChoice(saved.source);
-      setReview(revision.afterReview);
       setEditRequest('');
     } else {
       await showRevision(false);
@@ -183,6 +206,9 @@ export function App() {
   const beadCount = Array.from(counts.values()).reduce((sum, n) => sum + n, 0);
   const cols = matrix[0]?.length || 0;
   const difficulty = pattern ? assessDifficulty(matrix) : undefined;
+  const marginCells = pattern?.board?.margin_cells;
+  const warnings = useMemo(() => inspectPattern(matrix, marginCells), [matrix, marginCells]);
+  const artworkCheck = pattern?.artwork_check;
   const boardSize = Math.max(cols, matrix.length);
   const nextBoardSize = [29, 48, 58, 100].find(size => size > boardSize);
   const safePackSize = Math.max(1, packSize || 1);
@@ -196,6 +222,11 @@ export function App() {
   const purchaseBeads = colorPurchases.reduce((sum, item) => sum + item.beads, 0);
   const costEstimate = packageCount * safePackPrice;
   const patterns = versions.filter(version => version.kind === 'pattern' && !version.pending_artwork_edit);
+  const redrawVersion = pattern && (pattern.redraw_of ? pattern :
+    patterns.find(version => version.redraw_of === pattern.id && version.parent === pattern.id));
+  const redrawOriginal = pattern?.redraw_of ? patterns.find(version => version.id === pattern.redraw_of) : pattern;
+  const canRedraw = !!pattern?.run_id && !pattern.redraw_of && !redrawVersion &&
+    artworkCheck?.status === 'checked' && !!artworkCheck.issue;
   const sample = patterns.find(version => version.sample);
   const choices = image ? sourceChoices(image, versions) : [];
   const compared = choices.find(choice => choice.version.id === sourceChoice) || choices[0];
@@ -241,12 +272,12 @@ export function App() {
               setEditOpen(false);
               setEditError('');
               void run(async () => {
-                setReview(undefined);
                 await loadPattern(version);
               });
             }}>
             <span className="pixel-icon icon-grid" aria-hidden="true" />
-            <span>{version.sample ? '动漫头像示例' : (version.title || '拼豆图纸')}{!version.sample && <small>{version.id.slice(0, 7)}</small>}</span>
+            <span>{version.sample ? '动漫头像示例' : version.redraw_of ? '重画版' : (version.title || '拼豆图纸')}
+              {!version.sample && <small>{version.id.slice(0, 7)}</small>}</span>
           </button>)}
           <button type="button" className="version-create" disabled={!!editProgress || !!revision}
             onClick={goToDesign}><span aria-hidden="true">＋</span><span>新建图纸</span></button>
@@ -254,7 +285,7 @@ export function App() {
             onClick={() => void refresh().catch(error => setStatus(error.message))}>刷新</button>
         </div>
       </section>
-      {revision && <section className="revision-bar pixel-panel" aria-label="AI 修改前后对照">
+      {revision?.kind === 'edit' && <section className="revision-bar pixel-panel" aria-label="AI 修改前后对照">
         <div className="source-options">
           <button type="button" disabled={busy} aria-pressed={pattern?.id === revision.before.id}
             onClick={() => void run(() => showRevision(false))}>修改前</button>
@@ -267,6 +298,24 @@ export function App() {
             onClick={() => void run(() => finishRevision(true))}>保存修改版</button>
         </div>
       </section>}
+      {revision?.kind === 'redraw' && <section className="redraw-comparison pixel-panel" aria-label="重画前后对照">
+        <div className="redraw-comparison-header">
+          <div><h2>重画对照</h2><p>两个版本已保存。点选图纸，在下方画布放大检查。</p></div>
+          <button type="button" disabled={busy} onClick={() => setRevision(undefined)}>退出对比</button>
+        </div>
+        <div className="redraw-comparison-grid">
+          {[revision.before, revision.after].map((version, index) =>
+            <button type="button" className="redraw-card" key={version.id} disabled={busy}
+              aria-pressed={pattern?.id === version.id}
+              onClick={() => void run(() => showRevision(index === 1))}>
+              <strong>{index === 0 ? '原版' : '重画版'}</strong>
+              <img src={'/api/patterns/' + version.id + '/export/png'} alt="" />
+              <small>{artworkCheckMessage(version.artwork_check)}</small>
+            </button>)}
+        </div>
+      </section>}
+      {!!editProgress && <p className="mode-note artwork-edit-status" role="status">{editProgress}</p>}
+      {editError && <p className="warning" role="alert">{editError}</p>}
       {image && pattern && <div className="mobile-review-switch" aria-label="审图视图">
         <button type="button" aria-pressed={mobileView === 'pattern'} onClick={() => setMobileView('pattern')}>拼豆图纸</button>
         <button type="button" aria-pressed={mobileView === 'source'} onClick={() => setMobileView('source')}>对照图片</button>
@@ -324,8 +373,6 @@ export function App() {
                   <button type="submit" disabled={!editRequest.trim() || busy || !!editProgress}>修改并重转</button>
                 </form>}
               </div>}
-              {!!editProgress && <p className="mode-note artwork-edit-status" role="status">{editProgress}</p>}
-              {editError && <p className="warning" role="alert">{editError}</p>}
               <details ref={sourceAdjustments} className="source-adjustments" hidden={!!editProgress || !!revision}>
                 <summary>调整与重转</summary>
                 <SourceSettings key={image.id} image={image} pattern={pattern} busy={busy}
@@ -338,7 +385,6 @@ export function App() {
                     if (!guard()) return;
                     void run(async () => {
                       const version = await api<Version>('/images/' + image.id + '/convert', settings);
-                      setReview(undefined);
                       await loadPattern(version);
                     });
                   }} />
@@ -353,9 +399,22 @@ export function App() {
             <div className="panel-content">
               {status && <p className="warning" role="alert">{status}</p>}
               {busy && <p role="status">处理中…</p>}
-              {review?.issues.some(issue => issue.code === 'multiple_components') &&
+              {artworkCheck && !revision && <div className="artwork-check-card">
+                <div><strong>底稿检查</strong><p>{artworkCheckMessage(artworkCheck)}</p></div>
+                {canRedraw && <button className="primary-button redraw-button" type="button"
+                  disabled={dirty || busy || !!editProgress} onClick={() => void redrawArtwork()}>
+                  {editProgress ? '正在处理…' : '按建议重画一次'}
+                </button>}
+                {redrawOriginal && redrawVersion && <button className="redraw-button" type="button"
+                  disabled={dirty || busy || !!editProgress}
+                  onClick={() => setRevision({kind: 'redraw', before: redrawOriginal, after: redrawVersion})}>
+                  查看重画对照
+                </button>}
+                {(canRedraw || redrawVersion) && dirty && <small>请先保存画布修改。</small>}
+              </div>}
+              {warnings.multipleComponents &&
                 <p className="warning">图案有分离部分，请确认是否需要单独制作。</p>}
-              {review?.issues.some(issue => issue.code === 'edge_contact' || issue.code === 'insufficient_margin') &&
+              {warnings.insufficientMargin &&
                 <p className="warning">部分边距偏小，请在导出前检查边缘。</p>}
               {pattern ? <div inert={!!editProgress || !!revision}>
                 <BeadCanvas matrix={matrix} palette={palette} onChange={setMatrix} resetKey={pattern.id} />

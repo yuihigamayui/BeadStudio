@@ -76,7 +76,7 @@ def complete(client, run, expected='ready'):
     pytest.fail(f'run timed out: {state}')
 
 
-def mock_model(monkeypatch, draft, clarify=False):
+def mock_model(monkeypatch, draft, clarify=False, *, check_status=200, check_issue=None, fail_redraw=False):
     monkeypatch.setenv('OPENAI_API_KEY', 'test-openai-key')
     captured = []
     client_factory = httpx.Client
@@ -85,11 +85,17 @@ def mock_model(monkeypatch, draft, clarify=False):
         captured.append(request)
         if request.url.path in ('/v1/responses', '/responses'):
             answer = PLAN
-            if clarify and len(captured) == 1:
+            if json.loads(request.content)['text']['format']['name'] == 'artwork_judgment':
+                if check_status != 200:
+                    return httpx.Response(check_status, json={})
+                answer = {'issue': check_issue}
+            elif clarify and len(captured) == 1:
                 answer = {'subject': '', 'composition': '', 'preserve': [], 'simplify': [], 'question': '只做猫头吗？'}
             return httpx.Response(200, json={'output': [{'type': 'message', 'content': [
                 {'type': 'output_text', 'text': json.dumps(answer)},
             ]}]})
+        if fail_redraw and sum('/images/' in call.url.path for call in captured) == 2:
+            return httpx.Response(503, json={})
         return httpx.Response(200, json={'data': [{'b64_json': base64.b64encode(draft).decode()}]})
 
     def provider_client(**kwargs):
@@ -104,7 +110,7 @@ def test_model_pipeline(client, draft, monkeypatch, size, with_image, colors):
     captured = mock_model(monkeypatch, draft)
     project = create_project(client, draft if with_image else None, '保留虎斑猫的眼睛')
     run = complete(client, submit(client, project, size=size, colors=colors))
-    analysis, artwork = captured
+    analysis, artwork, judge = captured
     payload = json.loads(analysis.content)
     inputs = payload['input'][0]['content']
     intent = json.loads(inputs[0]['text'])
@@ -116,6 +122,14 @@ def test_model_pipeline(client, draft, monkeypatch, size, with_image, colors):
     assert ('颜色上限' in run['artwork_prompt']) == (colors is not None)
     assert '宽的深棕条纹' in run['artwork_prompt'] and '{{' not in run['artwork_prompt']
     assert run['plan'] == PLAN
+    check = json.loads(judge.content)
+    assert check['instructions'] == design_model.JUDGE
+    assert check['text']['format']['name'] == 'artwork_judgment'
+    check_input = check['input'][0]['content']
+    assert len(check_input) == (3 if with_image else 2)
+    assert all(part['type'] == 'input_image' for part in check_input[1:])
+    assert json.loads(check_input[0]['text'])['处理计划']['preserve'] == PLAN['preserve']
+    assert run['artwork_check'] == {'status': 'checked', 'issue': None}
     if with_image:
         assert inputs[1]['image_url'].startswith('data:image/png;base64,')
         assert artwork.url.path == '/v1/images/edits'
@@ -127,6 +141,87 @@ def test_model_pipeline(client, draft, monkeypatch, size, with_image, colors):
     assert client.get(run['artwork_url']).status_code == 200
     assert run['stats']['rows'] == size == run['stats']['cols']
     assert min(run['stats']['margins'].values()) >= 1
+
+
+@pytest.mark.parametrize('status,issue', [(200, '左眼的黄绿色块和脸部颜色太近。'), (429, None)])
+def test_artwork_check_preserves_draft_and_pattern(client, draft, monkeypatch, status, issue):
+    mock_model(monkeypatch, draft, check_status=status, check_issue=issue)
+    project = create_project(client, intent='虎斑猫头')
+    run = complete(client, submit(client, project))
+    check = {'status': 'checked', 'issue': issue} if status == 200 else {'status': 'unavailable'}
+    assert run['artwork_check'] == check
+    assert client.get(run['artwork_url']).status_code == 200
+    pattern_id = run['pattern_version_id']
+    pattern = client.get('/api/versions/' + pattern_id).json()
+    saved = client.post('/api/patterns/' + pattern_id + '/save', json={'matrix': pattern['matrix']})
+    assert saved.status_code == 200
+    assert saved.json()['artwork_check'] == pattern['artwork_check'] == check
+
+
+def test_almost_opaque_draft_gets_warning_without_another_model_call(client, monkeypatch):
+    image = Image.new('RGBA', (64, 64), '#b48150')
+    image.putpixel((0, 0), (0, 0, 0, 0))
+    buffer = io.BytesIO()
+    image.save(buffer, 'PNG')
+    captured = mock_model(monkeypatch, buffer.getvalue())
+    project = create_project(client, intent='只画猫头')
+    run = complete(client, submit(client, project))
+    assert '底稿几乎没有透明留空' in run['artwork_check']['issue']
+    assert len(captured) == 2
+
+
+@pytest.mark.parametrize('with_reference', [True, False])
+def test_redraw_keeps_original_spec_and_versions(client, draft, monkeypatch, with_reference):
+    issue = '左耳被裁掉，请给耳尖留边。'
+    captured = mock_model(monkeypatch, draft, check_issue=issue, clarify=True)
+    reference = io.BytesIO()
+    Image.new('RGBA', (40, 60), '#a5a0b1').save(reference, 'PNG')
+    project = create_project(client, reference.getvalue() if with_reference else None, '只画虎斑猫')
+    original_run = complete(client, submit(client, project, size=48, colors=7), 'needs_input')
+    answer = {'question_id': original_run['question_id'], 'answer': '对，只做猫头'}
+    original_run = complete(client, client.post(f"/api/v1/runs/{original_run['id']}/answers", json=answer))
+    original_id = original_run['pattern_version_id']
+    original = client.get('/api/versions/' + original_id).json()
+    original_image_request = captured[-2]
+    captured.clear()
+
+    path = f'/api/v1/patterns/{original_id}/redraw'
+    redraw = complete(client, client.post(path))
+    assert client.post(path).json()['id'] == redraw['id']
+    image_request, check_request = captured
+    assert image_request.url == original_image_request.url
+    assert redraw['spec']['board'] == original_run['spec']['board']
+    assert redraw['spec']['palette'] == original_run['spec']['palette']
+    assert issue in redraw['artwork_prompt'] and '对，只做猫头' in redraw['artwork_prompt']
+    if with_reference:
+        assert reference.getvalue() in image_request.content
+        assert draft not in image_request.content
+    else:
+        assert issue in json.loads(image_request.content)['prompt']
+    assert json.loads(check_request.content)['text']['format']['name'] == 'artwork_judgment'
+    assert redraw['artwork_check'] == {'status': 'checked', 'issue': issue}
+
+    new_id = redraw['pattern_version_id']
+    edited = client.get('/api/versions/' + new_id).json()
+    assert edited['parent'] == edited['redraw_of'] == original_id
+    assert edited['source'] != original['source'] and 'pending_artwork_edit' not in edited
+    assert client.get('/api/versions/' + original_id).json() == original
+    version_ids = {version['id'] for version in client.get('/api/projects').json()}
+    assert {original_id, new_id} <= version_ids
+    assert client.post(f'/api/v1/patterns/{new_id}/redraw').status_code == 422
+
+
+def test_redraw_retry_is_explicit(client, draft, monkeypatch):
+    captured = mock_model(monkeypatch, draft, check_issue='请保留两只耳朵。', fail_redraw=True)
+    project = create_project(client, intent='猫头')
+    first = complete(client, submit(client, project))
+    path = f"/api/v1/patterns/{first['pattern_version_id']}/redraw"
+    failed = complete(client, client.post(path), 'failed')
+    assert len(captured) == 4
+    retried = complete(client, client.post(path))
+    assert retried['id'] != failed['id']
+    assert client.post(path).json()['id'] == retried['id']
+    assert len(captured) == 6
 
 
 def test_local_conversion_exports_and_idempotency(client, draft):
@@ -190,11 +285,13 @@ def test_deepseek_analysis_and_image_gateway_use_separate_credentials(client, dr
 
     project = create_project(client, draft)
     run = complete(client, submit(client, project))
-    analysis, artwork = captured
+    analysis, artwork, judge = captured
     assert analysis.url == 'https://api.deepseek.com/responses'
     assert artwork.url == 'https://image-gateway.example/v1/images/edits'
     assert analysis.headers['Authorization'] == 'Bearer analysis-test-key'
     assert artwork.headers['Authorization'] == 'Bearer image-test-key'
+    assert judge.url == analysis.url
+    assert judge.headers['Authorization'] == 'Bearer analysis-test-key'
     payload = json.loads(analysis.content)
     assert payload['model'] == run['analysis_model'] == 'deepseek-flash'
     assert payload['reasoning'] == {'effort': 'none'}
@@ -267,11 +364,12 @@ def test_default_models_with_the_two_provider_keys(client, draft, monkeypatch):
 
     project = create_project(client, draft)
     run = complete(client, submit(client, project))
-    analysis, artwork = captured
+    analysis, artwork, judge = captured
     assert analysis.url == 'https://api.deepseek.com/responses'
     assert artwork.url == 'https://9527.codes/v1/images/edits'
     assert analysis.headers['Authorization'] == 'Bearer test-deepseek-key'
     assert artwork.headers['Authorization'] == 'Bearer test-9527-key'
+    assert json.loads(judge.content)['model'] == 'deepseek-flash'
     assert run['analysis_model'] == 'deepseek-flash'
     assert run['image_model'] == 'gpt-image-2.6-sunburst'
 

@@ -8,6 +8,7 @@ const boardSizes = [29, 48, 58, 100];
 const progress: Record<string, string> = {
   analysis: '正在理解输入，确定关键特征…',
   artwork: '正在绘制设计底稿…',
+  artwork_check: '正在检查底稿…',
   conversion: '正在转换成拼豆图纸…',
   review: '图纸已生成，正在打开审图…',
 };

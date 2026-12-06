@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
+    "test": "tsc src/selection.ts src/patternInsights.ts --outDir .tests --target ES2022 --module ES2022 --skipLibCheck && node test-selection.mjs && node test-pattern-insights.mjs",
     "build": "tsc && vite build"
   },
   "dependencies": {
